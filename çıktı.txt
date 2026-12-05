@@ -1,0 +1,1032 @@
+
+========== autoload\net.gd ==========
+
+extends Node
+
+
+
+
+
+signal login_connected()
+
+signal game_connected(server_version: int)
+
+
+
+
+signal connection_failed(failed_target: Target, code: int)
+signal disconnected()
+
+signal packet(opcode: int, reader: PacketReader)
+
+enum Target{NONE, LOGIN, GAME}
+
+var target: Target = Target.NONE
+
+
+
+
+const CONNECT_TIMEOUT: = 20.0
+
+var _conn: = KoConnection.new()
+var _connecting: = false
+var _connect_elapsed: = 0.0
+
+func connect_to_login(host: String = "") -> void :
+	_start_connection(Target.LOGIN, host if host != "" else Settings.server_host, 
+		Settings.LOGIN_PORT)
+
+func connect_to_game(host: String, port: int = Settings.GAME_PORT) -> void :
+	_start_connection(Target.GAME, host, port)
+
+func disconnect_now() -> void :
+	_connecting = false
+	target = Target.NONE
+	_conn.close()
+
+func send(writer: PacketWriter) -> void :
+	_conn.send_payload(writer.data)
+
+
+
+func link_stall_ms() -> int:
+	return _conn.stall_ms()
+
+
+
+func link_lost() -> bool:
+	return _conn.lost()
+
+
+
+
+func kick_existing_session(host: String, port: int, account: String) -> bool:
+	var conn: = KoConnection.new()
+	if conn.connect_to_host(host, port) != OK:
+		return false
+
+	var deadline: = Time.get_ticks_msec() + 3000
+	while Time.get_ticks_msec() < deadline:
+		conn.poll()
+		var status: = conn.status()
+
+		if status == KoConnection.Status.CONNECTED:
+			var writer: = PacketWriter.new(Op.WIZ_KICKOUT)
+			writer.text2(account)
+			conn.send_payload(writer.data)
+
+
+			await get_tree().create_timer(0.3).timeout
+			conn.close()
+			return true
+
+		if status == KoConnection.Status.ERROR or status == KoConnection.Status.NONE:
+			break
+
+		await get_tree().process_frame
+
+	conn.close()
+	return false
+
+func _start_connection(new_target: Target, host: String, port: int) -> void :
+	_conn.close()
+	target = new_target
+
+	var error: = _conn.connect_to_host(host, port)
+	if error != OK:
+		target = Target.NONE
+		connection_failed.emit(new_target, error)
+		return
+
+	_connecting = true
+	_connect_elapsed = 0.0
+
+
+var lag_base_ms: = 0
+var lag_jitter_ms: = 0
+
+
+var lag_stall_period_ms: = 0
+var lag_stall_ms: = 0
+var _lag_queue: Array = []
+var _lag_release: = 0
+
+var _lag_bytes: = 0
+
+
+
+
+
+
+
+const BACKLOG_BYTES: = 32 * 1024
+const DISPATCH_BUDGET_USEC: = 8000
+
+func _process(delta: float) -> void :
+	if target == Target.NONE:
+		return
+
+	if _connecting:
+		_poll_connecting(delta)
+		return
+
+
+
+
+
+	var perf_start: = Time.get_ticks_usec() if KoPerfMonitor.on else 0
+	_conn.poll()
+	if perf_start != 0: KoPerfMonitor.net_done(KoPerfMonitor.NET_POLL_SECTION, perf_start)
+
+
+
+	var budget_end: = 0
+	if _conn.pending_bytes() + _lag_bytes > BACKLOG_BYTES:
+		budget_end = Time.get_ticks_usec() + DISPATCH_BUDGET_USEC
+	if lag_base_ms > 0 or lag_jitter_ms > 0 or lag_stall_ms > 0:
+		var now: = Time.get_ticks_msec()
+		while _conn.has_payload():
+			var arrival: = now + lag_base_ms + (randi() % (lag_jitter_ms + 1))
+			if lag_stall_ms > 0 and lag_stall_period_ms > 0 and arrival % lag_stall_period_ms < lag_stall_ms:
+				arrival += lag_stall_ms - arrival % lag_stall_period_ms
+			_lag_release = maxi(_lag_release, arrival)
+			var delayed: = _conn.pop_payload()
+			_lag_bytes += delayed.size()
+			_lag_queue.append([_lag_release, delayed])
+		while not _lag_queue.is_empty() and int(_lag_queue[0][0]) <= now:
+			var released: PackedByteArray = _lag_queue.pop_front()[1]
+			_lag_bytes -= released.size()
+			_dispatch(released)
+			if target == Target.NONE or _connecting:
+				return
+			if budget_end != 0 and Time.get_ticks_usec() >= budget_end:
+				return
+	while _conn.has_payload():
+		_dispatch(_conn.pop_payload())
+
+		if target == Target.NONE or _connecting:
+			return
+
+		if budget_end != 0 and Time.get_ticks_usec() >= budget_end:
+			return
+
+	if _conn.status() != KoConnection.Status.CONNECTED:
+		target = Target.NONE
+		disconnected.emit()
+
+func _poll_connecting(delta: float) -> void :
+	_conn.poll()
+	match _conn.status():
+		KoConnection.Status.CONNECTED:
+			_connecting = false
+			if target == Target.GAME:
+
+
+				send(PacketWriter.new(Op.WIZ_VERSION_CHECK))
+			else:
+				login_connected.emit()
+		KoConnection.Status.ERROR, KoConnection.Status.NONE:
+			var refused: = target
+			_connecting = false
+			target = Target.NONE
+			_conn.close()
+			connection_failed.emit(refused, ERR_CANT_CONNECT)
+		_:
+			_connect_elapsed += delta
+			if _connect_elapsed >= CONNECT_TIMEOUT:
+				var timed_out: = target
+				_connecting = false
+				target = Target.NONE
+				_conn.close()
+				connection_failed.emit(timed_out, ERR_TIMEOUT)
+
+func _dispatch(payload: PackedByteArray) -> void :
+	if payload.is_empty():
+		return
+
+	var opcode: = payload[0]
+	var reader: = PacketReader.new(payload, 1)
+
+	match opcode:
+		Op.WIZ_COMPRESS_PACKET:
+			_unpack_compressed(reader)
+		Op.WIZ_CONTINOUS_PACKET:
+			_unpack_batch(reader)
+		Op.WIZ_VERSION_CHECK:
+			_on_version_check(reader)
+		_:
+			var perf_start: = Time.get_ticks_usec() if KoPerfMonitor.on else 0
+			packet.emit(opcode, reader)
+			if perf_start != 0: KoPerfMonitor.net_done(KoPerfMonitor.packet_section(opcode), perf_start)
+
+
+func _unpack_compressed(reader: PacketReader) -> void :
+
+
+	var compressed_size: = reader.u16()
+	var original_size: = reader.u16()
+	reader.u32()
+	var inflated: = Lzf.decompress(reader.bytes(compressed_size), original_size)
+	if inflated.is_empty():
+		push_error("Net: LZF acilamadi")
+		return
+	_dispatch(inflated)
+
+
+
+
+
+func _unpack_batch(reader: PacketReader) -> void :
+	var total: = reader.u16()
+	while reader.pos < total:
+		var sub_size: = reader.u16()
+		if sub_size <= 0 or sub_size >= total or reader.pos + sub_size > reader.data.size():
+			push_error("Net: yigin paketi bozuk (altUzunluk=%d)" % sub_size)
+			return
+		_dispatch(reader.bytes(sub_size))
+
+
+
+func _on_version_check(reader: PacketReader) -> void :
+	var server_version: = reader.i16()
+	var public_key: = reader.i64()
+	_conn.enable_crypto(public_key)
+	game_connected.emit(server_version)
+
+
+========== net\connection.gd ==========
+
+class_name KoConnection
+extends RefCounted
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+const HEADER_0: = 170
+const HEADER_1: = 85
+const TAIL_0: = 85
+const TAIL_1: = 170
+
+
+const SERVER_SIGNATURE: = 7932
+
+const SERVER_PREFIX_SIZE: = 5
+
+
+
+enum Status{NONE, CONNECTING, CONNECTED, ERROR}
+
+
+class Link extends RefCounted:
+	func open(_host: String, _port: int) -> Error:
+		return ERR_UNAVAILABLE
+	func poll() -> void :
+		pass
+	func status() -> Status:
+		return Status.NONE
+	func read() -> PackedByteArray:
+		return PackedByteArray()
+	func write(_bytes: PackedByteArray) -> void :
+		pass
+	func close() -> void :
+		pass
+
+	func stall_ms() -> int:
+		return 0
+
+	func lost() -> bool:
+		return false
+
+
+class TcpLink extends Link:
+	var _peer: = StreamPeerTCP.new()
+
+	func open(host: String, port: int) -> Error:
+		return _peer.connect_to_host(host, port)
+
+	func poll() -> void :
+		_peer.poll()
+
+	func status() -> Status:
+		match _peer.get_status():
+			StreamPeerTCP.STATUS_CONNECTING:
+				return Status.CONNECTING
+			StreamPeerTCP.STATUS_CONNECTED:
+				return Status.CONNECTED
+			StreamPeerTCP.STATUS_ERROR:
+				return Status.ERROR
+			_:
+				return Status.NONE
+
+
+	func read() -> PackedByteArray:
+		var available: = _peer.get_available_bytes()
+		if available <= 0:
+			return PackedByteArray()
+		var result: = _peer.get_data(available)
+		if result[0] != OK:
+			return PackedByteArray()
+		return result[1]
+
+	func write(bytes: PackedByteArray) -> void :
+		_peer.put_data(bytes)
+
+	func close() -> void :
+		_peer.disconnect_from_host()
+
+
+
+
+
+class WebSocketTransport extends RefCounted:
+
+	var _handle: = 0
+	func open(url: String) -> void :
+		close()
+		_handle = Platform.socket_open(url)
+	func state() -> int:
+		return Platform.socket_state(_handle) if _handle != 0 else 3
+	func messages() -> Array[PackedByteArray]:
+		if _handle == 0:
+			return []
+		return Platform.socket_messages(_handle)
+	func send(bytes: PackedByteArray) -> void :
+		if _handle != 0:
+			Platform.socket_send(_handle, bytes)
+	func close_code() -> int:
+		return Platform.socket_close_code(_handle) if _handle != 0 else 0
+	func close_info() -> Dictionary:
+		return Platform.socket_close_info(_handle) if _handle != 0 else {}
+	func close() -> void :
+		if _handle != 0:
+			Platform.socket_close(_handle)
+		_handle = 0
+	func set_farewell(bytes: PackedByteArray) -> void :
+		if _handle != 0:
+			Platform.socket_set_farewell(_handle, bytes)
+
+var _link: Link = Link.new()
+
+
+
+var _buffer: = PackedByteArray()
+
+var _read_pos: = 0
+var _crypt: = JvCryption.new()
+var _send_sequence: = 0
+
+
+var _next: = PackedByteArray()
+var _next_ready: = false
+
+
+
+static var bytes_in: = 0
+static var bytes_out: = 0
+static var frames_in: = 0
+static var frames_out: = 0
+
+func connect_to_host(host: String, port: int) -> Error:
+	_link.close()
+	_drop_buffer()
+	_send_sequence = 0
+	_crypt.init_with_key(0)
+
+	if Platform.is_web():
+		var link: = KoResumeLink.new(WebSocketTransport.new())
+		link.drop_reporter = KoSocketDropReport.send
+		_link = link
+		return link.open_url(Platform.socket_url(host, port))
+	_link = TcpLink.new()
+	return _link.open(host, port)
+
+func close() -> void :
+	_link.close()
+	_drop_buffer()
+
+func status() -> Status:
+	return _link.status()
+
+func is_open() -> bool:
+	return _link.status() == Status.CONNECTED
+
+
+func stall_ms() -> int:
+	return _link.stall_ms()
+
+
+func lost() -> bool:
+	return _link.lost()
+
+
+func enable_crypto(public_key: int) -> void :
+	_crypt.init_with_key(public_key)
+	_send_sequence = 0
+
+
+
+
+func poll() -> void :
+	_link.poll()
+	if _link.status() != Status.CONNECTED:
+		return
+
+	var incoming: = _link.read()
+	bytes_in += incoming.size()
+	if _read_pos > 0:
+		if _read_pos >= _buffer.size():
+			_buffer.clear()
+			_read_pos = 0
+		elif _read_pos >= _buffer.size() - _read_pos:
+			_buffer = _buffer.slice(_read_pos)
+			_read_pos = 0
+	_buffer.append_array(incoming)
+
+
+func pop_payload() -> PackedByteArray:
+	if not _next_ready and not _extract_frame():
+		return PackedByteArray()
+	_next_ready = false
+	return _next
+
+
+func has_payload() -> bool:
+	return _next_ready or _extract_frame()
+
+
+func pending_bytes() -> int:
+	return _buffer.size() - _read_pos
+
+func send_payload(payload: PackedByteArray) -> void :
+	if not is_open():
+		push_error("KoConnection: baglanti kapali, gonderilemedi")
+		return
+
+	var body: = payload
+	if _crypt.enabled:
+		_send_sequence += 1
+
+
+		var inner: = PackedByteArray()
+		inner.resize(payload.size() + 8)
+		inner.encode_u32(0, _send_sequence)
+		for i in payload.size():
+			inner[4 + i] = payload[i]
+
+		var crc: = KoCrc32.compute(inner.slice(0, payload.size() + 4))
+		inner.encode_u32(payload.size() + 4, crc)
+
+		body = _crypt.crypt(inner)
+
+	var frame: = PackedByteArray()
+	frame.resize(4)
+	frame[0] = HEADER_0
+	frame[1] = HEADER_1
+	frame.encode_u16(2, body.size())
+	frame.append_array(body)
+	frame.append(TAIL_0)
+	frame.append(TAIL_1)
+
+	bytes_out += frame.size()
+	frames_out += 1
+	_link.write(frame)
+
+
+
+func _extract_frame() -> bool:
+	while true:
+		var available: = _buffer.size() - _read_pos
+		if available < 6:
+			return false
+
+		var at: = _read_pos
+		if _buffer[at] != HEADER_0 or _buffer[at + 1] != HEADER_1:
+			push_error("KoConnection: cerceve basligi bozuk, tampon atiliyor")
+			_drop_buffer()
+			return false
+
+		var length: = _buffer.decode_u16(at + 2)
+		var total: = length + 6
+		if available < total:
+			return false
+
+		if _buffer[at + 4 + length] != TAIL_0 or _buffer[at + 5 + length] != TAIL_1:
+			push_error("KoConnection: cerceve kuyrugu bozuk, tampon atiliyor")
+			_drop_buffer()
+			return false
+
+		var body: = _buffer.slice(at + 4, at + 4 + length)
+		_read_pos += total
+		frames_in += 1
+
+		if _crypt.enabled:
+			body = _crypt.crypt(body)
+			if body.size() < SERVER_PREFIX_SIZE:
+				push_error("KoConnection: sifreli cerceve cok kisa")
+				continue
+			if body.decode_u16(0) != SERVER_SIGNATURE:
+				push_error("KoConnection: sifre imzasi tutmadi (anahtar yanlis?)")
+				continue
+			body = body.slice(SERVER_PREFIX_SIZE)
+
+		_next = body
+		_next_ready = true
+		return true
+	return false
+
+func _drop_buffer() -> void :
+	_buffer.clear()
+	_read_pos = 0
+	_next = PackedByteArray()
+	_next_ready = false
+
+
+========== net\jv_cryption.gd ==========
+
+class_name JvCryption
+extends RefCounted
+
+
+
+
+
+
+
+
+
+
+
+
+
+const PRIVATE_KEY: = 1311768467284833366
+
+var enabled: bool = false
+
+var _pkey: = PackedByteArray()
+
+
+
+func init_with_key(public_key: int) -> void :
+	if public_key == 0:
+		enabled = false
+		_pkey = PackedByteArray()
+		return
+
+	var tkey: = public_key ^ PRIVATE_KEY
+	_pkey.resize(8)
+	for i in 8:
+		_pkey[i] = (tkey >> (8 * i)) & 255
+	enabled = true
+
+func crypt(data: PackedByteArray) -> PackedByteArray:
+	if not enabled:
+		return data
+
+	var size: = data.size()
+	var out: = PackedByteArray()
+	out.resize(size)
+
+	var lkey: = (size * 157) & 255
+	var rkey: = 2157
+
+	for i in size:
+		var rsk: = (rkey >> 8) & 255
+		out[i] = ((data[i] ^ rsk) ^ _pkey[i % 8]) ^ lkey
+		rkey = (rkey * 2171) & 4294967295
+
+	return out
+
+
+========== net\resume_link.gd ==========
+
+class_name KoResumeLink
+extends KoConnection.Link
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+const VERSION: = 1
+const MSG_RESUME: = 2
+const MSG_DATA: = 3
+const MSG_ACK: = 4
+const MSG_BYE: = 5
+const MSG_WELCOME: = 129
+const MSG_DOWN_DATA: = 131
+const MSG_DOWN_ACK: = 132
+const ID_BYTES: = 16
+const SECRET_BYTES: = 16
+const OFFSET_BYTES: = 8
+const WELCOME_SIZE: = 1 + 1 + ID_BYTES + SECRET_BYTES + OFFSET_BYTES + 2 + 2
+
+const ACK_DELAY_SECONDS: = 1
+
+const ACK_BYTES: = 32 * 1024
+
+const CLOSE_LOST: = 4000
+const CLOSE_ENDED_BY_SERVER: = 4001
+
+const CLOSE_NORMAL: = 1000
+
+const UNACKED_UP_LIMIT: = 1024 * 1024
+
+
+
+const RETRY_FIRST_MS: = 300
+const RETRY_MAX_MS: = 2000
+
+const ATTACH_TIMEOUT_MS: = 5000
+
+
+
+
+
+const CLOSE_CODE_WAIT_MS: = 5000
+
+const SILENCE_MARGIN_MS: = 2000
+
+const POLL_GAP_RESET_MS: = 2000
+
+const DEFAULT_HEARTBEAT_MS: = 5000
+
+enum State{IDLE, CONNECTING, ATTACHED, RESUMING, CLOSED}
+
+enum End{NONE, REFUSED, FINAL, LOST}
+
+
+
+
+
+var transport: Object
+
+var drop_reporter: Callable
+
+var clock: Callable = Time.get_ticks_msec
+var rng: = RandomNumberGenerator.new()
+
+var state: = State.IDLE
+var end: = End.NONE
+
+var resumes: = 0
+
+var _url: = ""
+var _id: = PackedByteArray()
+var _secret: = PackedByteArray()
+var _grace_ms: = 0
+var _heartbeat_ms: = DEFAULT_HEARTBEAT_MS
+
+var _welcomed: = false
+var _sent_resume: = false
+
+var _up: = PackedByteArray()
+var _up_base: = 0
+var _up_total: = 0
+
+var _down_received: = 0
+var _down_acked: = 0
+var _inbox: = PackedByteArray()
+var _ack_due: = false
+var _last_ack_ms: = 0
+var _last_rx_ms: = 0
+var _last_poll_ms: = 0
+var _lost_at_ms: = 0
+var _retry_at_ms: = 0
+var _retry_ms: = RETRY_FIRST_MS
+
+var _socket_live: = false
+var _opened_at_ms: = 0
+
+var _closing_at_ms: = -1
+
+var _started_ms: = 0
+var _drop: = {}
+
+func _init(link_transport: Object = null) -> void :
+	transport = link_transport
+	rng.randomize()
+
+func open(_host: String, _port: int) -> Error:
+	return ERR_UNAVAILABLE
+
+
+func open_url(url: String) -> Error:
+	if url == "" or transport == null:
+		return ERR_UNCONFIGURED
+	_url = url
+	state = State.CONNECTING
+	end = End.NONE
+	_drop = {}
+	_started_ms = clock.call()
+	_last_rx_ms = clock.call()
+	_last_poll_ms = _last_rx_ms
+	_last_ack_ms = _last_rx_ms
+	_open_socket(false)
+	return OK
+
+func poll() -> void :
+	if state == State.IDLE or state == State.CLOSED:
+		return
+	var now: int = clock.call()
+	if now - _last_poll_ms > POLL_GAP_RESET_MS:
+		_last_rx_ms = now
+	_last_poll_ms = now
+
+	if state == State.RESUMING and now - _lost_at_ms >= _grace_ms:
+		_finish(End.LOST)
+		return
+	if not _socket_live:
+		if state == State.RESUMING and now >= _retry_at_ms:
+			_open_socket(true)
+		return
+
+	var socket_state: int = transport.state()
+	if socket_state == Platform.SOCKET_CONNECTING:
+
+		if state == State.RESUMING and now - _opened_at_ms >= ATTACH_TIMEOUT_MS:
+			_lose(now, KoSocketDropReport.Why.CLOSE)
+		return
+	if socket_state == Platform.SOCKET_OPEN:
+		if not _sent_resume and state == State.RESUMING:
+			_send_resume()
+		_read_messages(now)
+		if state == State.CLOSED:
+			return
+		if _welcomed:
+			_send_ack(now)
+			if now - _last_rx_ms >= 2 * _heartbeat_ms + SILENCE_MARGIN_MS:
+				_lose(now, KoSocketDropReport.Why.SILENT)
+		return
+
+	_read_messages(now)
+	if state == State.CLOSED or not _socket_live:
+		return
+
+	if socket_state == Platform.SOCKET_CLOSING:
+		if _closing_at_ms < 0:
+			_closing_at_ms = now
+		if now - _closing_at_ms < CLOSE_CODE_WAIT_MS:
+			return
+	_socket_live = false
+	_socket_closed(now, int(transport.close_code()))
+
+func status() -> KoConnection.Status:
+	match state:
+		State.CONNECTING:
+			return KoConnection.Status.CONNECTING
+		State.ATTACHED, State.RESUMING:
+			return KoConnection.Status.CONNECTED
+		State.CLOSED:
+			return KoConnection.Status.ERROR if end == End.REFUSED else KoConnection.Status.NONE
+	return KoConnection.Status.NONE
+
+func read() -> PackedByteArray:
+	var bytes: = _inbox
+	_inbox = PackedByteArray()
+	return bytes
+
+func write(bytes: PackedByteArray) -> void :
+	if state != State.ATTACHED and state != State.RESUMING:
+		return
+	var offset: = _up_total
+	_up.append_array(bytes)
+	_up_total += bytes.size()
+	if _up_total - _up_base > UNACKED_UP_LIMIT:
+		_finish(End.LOST)
+		return
+	if state == State.ATTACHED:
+		transport.send(_data(offset, bytes))
+
+
+func close() -> void :
+	if transport != null and state != State.IDLE and state != State.CLOSED:
+		if state == State.ATTACHED and transport.state() == Platform.SOCKET_OPEN:
+			transport.send(PackedByteArray([MSG_BYE]))
+		transport.set_farewell(PackedByteArray())
+		transport.close()
+	_socket_live = false
+	state = State.CLOSED
+	if end == End.NONE:
+		end = End.FINAL
+	_report(KoSocketDropReport.RESULT_CLOSED)
+
+
+func stall_ms() -> int:
+	return int(clock.call()) - _last_rx_ms if state == State.RESUMING else 0
+
+
+func lost() -> bool:
+	return state == State.CLOSED and end == End.LOST
+
+func _open_socket(attach: bool) -> void :
+	if attach and not _drop.is_empty():
+		_drop["attempts"] = int(_drop["attempts"]) + 1
+	_welcomed = false
+	_sent_resume = false
+	_socket_live = true
+	_opened_at_ms = clock.call()
+	_closing_at_ms = -1
+	transport.open(_url + ("?v=%d&attach=1" % VERSION if attach else "?v=%d" % VERSION))
+
+func _send_resume() -> void :
+	var message: = PackedByteArray([MSG_RESUME])
+	message.append_array(_id)
+	message.append_array(_secret)
+	message.append_array(_u64(_down_received))
+	transport.send(message)
+	_sent_resume = true
+
+func _read_messages(now: int) -> void :
+	for message: PackedByteArray in transport.messages():
+		if state == State.CLOSED:
+			return
+		_last_rx_ms = now
+		if message.is_empty():
+			_protocol_error(now, "bos ileti")
+			return
+		var kind: = message[0]
+		if not _welcomed:
+			if kind != MSG_WELCOME or not _on_welcome(message):
+				_protocol_error(now, "hosgeldin bekleniyordu")
+				return
+			continue
+		match kind:
+			MSG_DOWN_DATA:
+				if message.size() < 1 + OFFSET_BYTES or not _on_data(message):
+					_protocol_error(now, "asagi bosluk")
+					return
+			MSG_DOWN_ACK:
+				if message.size() != 1 + OFFSET_BYTES or not _on_ack(message.decode_s64(1)):
+					_protocol_error(now, "onay tutarsiz")
+					return
+
+				_ack_due = true
+			_:
+				_protocol_error(now, "bilinmeyen ileti")
+				return
+
+func _on_welcome(message: PackedByteArray) -> bool:
+	if message.size() != WELCOME_SIZE or message[1] != VERSION:
+		return false
+	var id: = message.slice(2, 2 + ID_BYTES)
+	if not _id.is_empty() and id != _id:
+		return false
+	var at: = 2 + ID_BYTES + SECRET_BYTES
+	var up: = message.decode_s64(at)
+	if up < _up_base or up > _up_total:
+		return false
+	_id = id
+	_secret = message.slice(2 + ID_BYTES, at)
+	_grace_ms = message.decode_u16(at + OFFSET_BYTES) * 1000
+	_heartbeat_ms = message.decode_u16(at + OFFSET_BYTES + 2) * 1000
+	_trim_up(up)
+	_welcomed = true
+	if state == State.RESUMING:
+		resumes += 1
+		_report(KoSocketDropReport.RESULT_OK)
+	state = State.ATTACHED
+	_retry_ms = RETRY_FIRST_MS
+
+	transport.set_farewell(PackedByteArray([MSG_BYE]))
+
+	if _up_total > up:
+		transport.send(_data(up, _up.slice(up - _up_base)))
+	_ack_due = _down_received > _down_acked
+	return true
+
+func _on_data(message: PackedByteArray) -> bool:
+	var offset: = message.decode_s64(1)
+	var payload: = message.slice(1 + OFFSET_BYTES)
+	if offset > _down_received:
+		return false
+	var fresh: = offset + payload.size() - _down_received
+	if fresh > 0:
+		_inbox.append_array(payload.slice(payload.size() - fresh))
+		_down_received += fresh
+		_ack_due = true
+	return true
+
+func _on_ack(offset: int) -> bool:
+	if offset < _up_base or offset > _up_total:
+		return false
+	_trim_up(offset)
+	return true
+
+func _trim_up(offset: int) -> void :
+	if offset > _up_base:
+		_up = _up.slice(offset - _up_base)
+		_up_base = offset
+
+func _send_ack(now: int) -> void :
+	if not _ack_due:
+		return
+	if now - _last_ack_ms < ACK_DELAY_SECONDS * 1000 and _down_received - _down_acked < ACK_BYTES:
+		return
+	var message: = PackedByteArray([MSG_ACK])
+	message.append_array(_u64(_down_received))
+	transport.send(message)
+	_down_acked = _down_received
+	_last_ack_ms = now
+	_ack_due = false
+
+func _socket_closed(now: int, code: int) -> void :
+	if code == CLOSE_LOST:
+		_finish(End.LOST)
+	elif code == CLOSE_ENDED_BY_SERVER or (code == CLOSE_NORMAL and _welcomed):
+		_finish(End.FINAL)
+	elif state == State.CONNECTING:
+
+		_finish(End.REFUSED)
+	else:
+		_lose(now, KoSocketDropReport.Why.CLOSE)
+
+
+
+func _lose(now: int, why: KoSocketDropReport.Why) -> void :
+	if state == State.ATTACHED:
+		_drop = {"url": _url, "info": transport.close_info(), "why": why, "at": now, "attempts": 0, 
+			"age_ms": now - _started_ms}
+	transport.close()
+	_socket_live = false
+	if state != State.RESUMING:
+		state = State.RESUMING
+		_lost_at_ms = now
+		_retry_ms = RETRY_FIRST_MS
+		_retry_at_ms = now + rng.randi_range(0, RETRY_FIRST_MS - 1)
+		if _grace_ms == 0:
+			_finish(End.LOST)
+		return
+	_retry_at_ms = now + int(_retry_ms * rng.randf_range(0.5, 1.5))
+	_retry_ms = mini(_retry_ms * 2, RETRY_MAX_MS)
+
+
+
+func _protocol_error(now: int, _why: String) -> void :
+	if state == State.CONNECTING:
+		transport.close()
+		_finish(End.REFUSED)
+		return
+	_lose(now, KoSocketDropReport.Why.PROTO)
+
+func _finish(how: End) -> void :
+	_socket_live = false
+	if transport != null:
+		transport.set_farewell(PackedByteArray())
+		transport.close()
+	state = State.CLOSED
+	end = how
+	_inbox = PackedByteArray()
+	_report(KoSocketDropReport.RESULT_FINAL if how == End.FINAL else KoSocketDropReport.RESULT_LOST)
+
+
+func _report(result: String) -> void :
+	if _drop.is_empty():
+		return
+	var episode: = _drop
+	_drop = {}
+	episode["result"] = result
+	episode["outage_ms"] = int(clock.call()) - int(episode["at"])
+	if drop_reporter.is_valid():
+		drop_reporter.call(episode)
+
+func _data(offset: int, bytes: PackedByteArray) -> PackedByteArray:
+	var message: = PackedByteArray([MSG_DATA])
+	message.append_array(_u64(offset))
+	message.append_array(bytes)
+	return message
+
+static func _u64(value: int) -> PackedByteArray:
+	var bytes: = PackedByteArray()
+	bytes.resize(OFFSET_BYTES)
+	bytes.encode_s64(0, value)
+	return bytes
+
