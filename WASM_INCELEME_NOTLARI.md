@@ -572,3 +572,21 @@ Bu dosya yeniden baştan taranmayacak. Öncelik, büyük gövdeler `$f24404` ve 
 - **Paket gönderimi/şifreleme:** Bu parçada oyun paketinin şifrelendiği/çözüldüğü veya WebSocket'e verildiği doğrudan gösterilmedi. PCG32 varlığı kriptografik rastgelelik kanıtı değildir.
 - **Henüz bilinmiyor:** `$f69301` çağıranları ve PRNG çıktısının kullanım yeri; `$f72738` karıştırma girdisinin kaynağı ve çıktısının tüketicisi; `$f73179` dönüşümünün algoritması ve veri türü; `$If` host-call sembollerinin JS/Godot eşlemesi; `$f56560` için dolaylı tablo/çağıran ilişkileri.
 - **Sonraki adım:** `$f69301`, `$f72738` ve `$f73179` için tüm WAT parçalarında doğrudan/dolaylı çağıranları bul ve girdiden çıktıya veri akışını izle. Özellikle `$f72738`'deki 64-bit karıştırma girdisinin ağ tamponu/opcode/paket uzunluğu mu yoksa oyun nesnesi/veri durumu mu olduğunu kanıtla. `$If` içindeki host-call'ları import tablosu ve JS tarafındaki WASM import eşlemesiyle ilişkilendir. Paket gönderimi veya şifreleme sonucuna varmak için WebSocket'e ulaşan tampon veri akışı gösterilmeli.
+
+## Parça 022 — `index_wat_part_022.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_022.wat
+- İnceleme tarihi: 2026-12-07
+- GitHub `main` dalından tam içerik alındı; blob SHA: `54dec05fb95f7f1cc58e7a7fc9535064cbd034b9`.
+- Dosya boyutu: 8,681,907 karakter (yaklaşık 8.68 MB); 1376 dolu satır (sonda boş satır mevcut).
+- Bu parça önceki bölümlerdeki gibi fonksiyon gövdeleri içermiyor: dosyada satır başında 1,376 adet `(data $dN ...)` veri segmenti bildirimi var; kimlikler `$d3`–`$d1378`. Satır başında `(func)`, `(import)` veya `(export)` bildirimi bulunmadı. Dolayısıyla bu bölümden yeni WASM fonksiyon tanımı, doğrudan çağrı grafiği veya opcode/kriptografi komut sayımı çıkarılamaz.
+- Veri segmentleri; UTF-8/ASCII metinleri, ikili tablolar, sayısal sabitler, kaynak/şema metinleri ve motor sınıf/metot adları gibi statik belleğe yerleştirilen içerikler taşıyor. Görünen metin örnekleri arasında `Memory limit exceeded`, `Allocation limit exceeded`, `Out of memory`, `File not found`, `Cyclic node hierarchy`, `Feature disabled`, `ImageLoaderBMP`, `GDScriptParser` ve `MethodBind` bulunuyor. Bunlar Godot/uygulama runtime kaynakları ve hata/metadata metinleriyle uyumlu; tek başına oyun ağı veya paket protokolü anlamına gelmez.
+- Metin taramasında `WebSocket`, `socket`, `send`, `receive`, `encrypt`, `decrypt`, `crypto`, `packet` ve `payload` gibi parçalı eşleşmeler de görüldü; ancak bunların bir bölümü veri segmentlerindeki serbest metin/binary içeriğin içinden gelen alt dizelerdir. Bu nedenle bunlar işlev/çağrı kanıtı olarak değerlendirilmedi. `_godot_js_websocket_send` ve `Platform.socket_send` adları bu dosyada bulunmadı.
+- Bu parça, Parça 021'deki son fonksiyon/export/start tanımlarından sonra gelen statik data bölümünü temsil ediyor. Parça 021'de kaydedilen `$If` gövdesi, export'lar ve `$f67452` start fonksiyonu bulgularına yeni bir fonksiyon veya çağrı bağlantısı eklemiyor.
+
+### Parça 022 sonucu ve devam
+
+- **Kanıt:** Tam dosya alındı; 1,376 data segmenti sayıldı; `$d3`–`$d1378` aralığı doğrulandı. Fonksiyon/import/export bildirimi bulunmadı.
+- **Yorum:** Bu parça WAT modülünün statik veri segmentleri bölümüdür; içerik ağırlıklı olarak motor/runtime metinleri ve ikili statik tablolardan oluşur. Görülen ağ/kriptografi kelime parçaları tek başına işlevsel kanıt değildir.
+- **Paket gönderimi/şifreleme:** Bu parçada paket hazırlama, şifreleme/çözme veya WebSocket gönderimi yapan bir fonksiyon bulunmuyor; bölüm statik data içeriyor.
+- **Sonraki adım:** Parça 022 için fonksiyon analizi gerekmiyor. Önceki parçalardaki adayların (özellikle `$f56560`/`$a.Af`, `$If` host-call'ları, `$f68535`, `$f69301`, `$f72738` ve `$f73179`) çağıranları, import eşlemeleri ve veri akışları üzerinden birleştirilmesine devam edilmeli.
