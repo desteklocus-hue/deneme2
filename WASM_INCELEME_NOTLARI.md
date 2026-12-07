@@ -97,3 +97,74 @@ Bu dosya tekrar baştan indirilmeyecek/taranmayacak. İleride ihtiyaç olursa ya
 - **Kanıt:** Tam dosya alındı; satır/fonksiyon sayıları, fonksiyon aralığı ve `$f56560` yokluğu doğrulandı.
 - **Yorum:** `$f7023` vektör normalizasyonu; `$f7030`/`$f7031` piksel/görüntü işleme rutinleriyle uyumlu.
 - **Henüz bilinmiyor:** Bu parçadaki diğer anonim fonksiyonların oyun paketi, şifreleme/çözme veya ağ gönderim zincirine katkısı.
+
+
+## Parça 005 — `index_wat_part_005.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_005.wat
+- İnceleme tarihi: 2026-12-07
+- Toplam 709.607 satır.
+- 1.944 WASM fonksiyon tanımı; fonksiyon kimliği aralığı `$f9536`–`$f11479`.
+- Çağrı frekanslarında önceki parçalarda da görülen ortak yardımcı/rutinin hedefleri (`$f357`, `$f358`, `$f361`, `$f363`) öne çıktı.
+- Açık WebSocket, şifreleme, paket veya opcode tanımlayıcısı tespit edilmedi.
+- **Sonuç:** Bu parçada oyun paketi hazırlama, şifreleme/çözme veya WebSocket gönderim zinciri kanıtlanmadı.
+
+## Parça 006 — `index_wat_part_006.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_006.wat
+- İnceleme tarihi: 2026-12-07
+- Boyut: 20.971.478 karakter.
+- Toplam 775.461 satır.
+- 3.328 WASM fonksiyon tanımı; aralık `$f11480`–`$f14807`.
+- Hedefli inceleme için ayrılan fonksiyon adayları: `$f13174`, `$f13906`, `$f14699`, `$f14707`.
+- Bu adayların paket işleme, şifreleme, CRC veya WebSocket gönderimiyle bağlantısı doğrulanmadı.
+- **Sonuç:** Aday fonksiyonlar daha sonra çağrı grafiğiyle incelenmeli; bu parça tek başına gönderim zincirini kanıtlamıyor.
+
+## Parça 007 — `index_wat_part_007.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_007.wat
+- İnceleme tarihi: 2026-12-07
+- Boyut: yaklaşık 20 MB.
+- Toplam 745.668 satır.
+- 3.141 WASM fonksiyon tanımı; aralık `$f14808`–`$f17948`.
+- Sık çağrılan hedefler: `$Jf` (3.195), `$f357` (1.027), `$f359` (933), `$f358` (820), `$f362` (570), `$f365` (469).
+- Atomik işlemler, `memory.copy` / `memory.fill` ve `call_indirect` kullanımları mevcut. Bunlar tek başına ağ veya kripto işlevi göstermez.
+- Doğrudan paket gönderimi, şifreleme veya oyun komutu adayı doğrulanmadı.
+- **Sonuç:** Bu parçada gönderim zinciri kanıtlanmadı.
+
+## Parça 008 — `index_wat_part_008.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_008.wat
+- İnceleme tarihi: 2026-12-07
+- Boyut: 20.971.492 karakter.
+- Toplam 672.870 satır.
+- 1.476 WASM fonksiyon tanımı; aralık `$f17949`–`$f19424`.
+- İncelemede `$f360` çağrıları ve çok sayıda `call_indirect` kullanımı öne çıktı.
+- Hedefli inceleme adayları: `$f18020`, `$f18030`, `$f18040`, `$f18084`, `$f18145`.
+- Bellek adresleri `4815352` ve `4808560` fonksiyon gövdelerinde görüldü; bu adreslerin oyun ağı/paket gönderimiyle ilişkisi kanıtlanmadı.
+- `$f56560` → `$a.Af` bağlantısı ve paket/şifreleme/WebSocket ilişkisi doğrulanmadı.
+- **Sonuç:** Bu parçada gönderim zinciri kanıtlanmadı; adaylar sonraki çağrı grafiği incelemesine bırakıldı.
+
+## Parça 009 — `index_wat_part_009.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_009.wat
+- İnceleme tarihi: 2026-12-07
+- GitHub'dan tam içerik alındı; 20.971.380 karakter.
+- Toplam 850.548 satır.
+- 1.846 WASM fonksiyon tanımı bulundu. Tanımlar `$f19425` ile başlıyor ve `$f21270` ile bitiyor; kimlik aralığı kesintisiz.
+- Dosyanın ilk 51.689 satırı önceki fonksiyon gövdesinin devamı; ilk yeni fonksiyon tanımı `$f19425` satır 51.690'da. Son fonksiyon tanımı `$f21270` satır 850.547'de başlıyor ve dosya hemen ardından bittiği için bu fonksiyonun gövdesi bu parçada yok.
+- Çağrı taramasında 52.189 doğrudan `call` satırı, 2.066 farklı doğrudan çağrı hedefi ve 947 `call_indirect` kullanımı bulundu.
+- En sık doğrudan çağrılan hedefler: `$Jf` (9.676), `$f357` (8.354), `$f358` (2.907), `$f361` (2.343), `$f363` (1.799), `$f371` (1.693), `$f376` (1.651), `$f377` (1.651), `$f362` (1.330), `$f367` (1.122). Bunlar çağrı frekanslarıdır; tek başına işlevsel anlam veya ağ rolü kanıtlamaz.
+- `$f20461` (satır 688.482, 839 karakter) içinde `-862048943`, `461845907`, `-2048144789`, `-1028477387` sabitleri ile XOR, sağa kaydırma ve `i32.rotl 13` işlemleri bulunuyor. Bu sabitler MurmurHash3 ailesindeki karıştırma/avalanche sabitleriyle eşleşir; fonksiyon güçlü biçimde hash/karıştırma adayıdır. Şifreleme veya paket imzalama olarak sınıflandırmak için kanıt yoktur. Bu parçada `$f20461` için doğrudan `call` referansı bulunmadı; dolaylı tablo referansı veya başka parçalardaki çağrı ilişkisi ayrıca incelenmeli.
+- `$f20907` (satır 782.106; yaklaşık 62.501 karakter) ve `$f20911` (satır 784.368; yaklaşık 58.780 karakter) çok sayıda SIMD `v128` / `i8x16` işlemi, kaydırma ve XOR içeriyor. Gövdeleri büyük vektör/byte dizileri üzerinde çalışıyor; kesin görevleri bu parçadaki kanıtla belirlenemedi. Kripto veya paket kodu oldukları sonucuna varılmadı.
+- `$f20942` (satır 789.538; yaklaşık 40.829 karakter) bit maskeleri, kaydırmalar, döngüler ve sabit bellek tabloları kullanıyor. İşlevsel rolü kesinleştirilmedi; ağ/şifreleme bağlantısı kanıtlanmadı.
+- Bu parçada açık `WebSocket`, `socket_send`, `packet`, `payload`, `CRC`, `MSG_DATA`, `send_payload`, `encrypt` veya `decrypt` tanımlayıcısı bulunmadı. Toplam 227 XOR komutu görülmesi tek başına kriptografi kanıtı değildir.
+- **Sonuç:** Parça 009'da hash/karıştırma adayı `$f20461` somut olarak ayrıştırıldı. Ancak oyun paketi hazırlama, şifreleme/çözme veya WebSocket gönderim zinciri bu parçada da kanıtlanmadı.
+
+### Parça 009 devam notu
+
+Bu dosya tekrar baştan taranmayacak. Öncelikli hedefli inceleme adayları `$f20461` (hash/karıştırma), `$f20907`, `$f20911` ve `$f20942` olarak kaydedildi. Özellikle `$f20461` için diğer WAT parçalarındaki çağıranlar ve dolaylı fonksiyon tablosu referansları araştırılmalı. Bu adayların hiçbiri şimdilik oyun ağına veya paket gönderimine bağlanmış değildir.
+
+- **Kanıt:** Tam dosya içeriği, satır sayısı, fonksiyon tanımları, çağrı sayıları ve yukarıda belirtilen fonksiyon gövdeleri tarandı.
+- **Yorum:** `$f20461` MurmurHash3 ailesiyle uyumlu hash/karıştırma adayıdır.
+- **Henüz bilinmiyor:** SIMD ağırlıklı adayların kesin görevleri ve bu fonksiyonların diğer parçalardaki çağrı/tablo ilişkileri; oyun paketi veya ağ gönderim zincirine katkıları.
