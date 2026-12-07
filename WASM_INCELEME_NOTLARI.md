@@ -46,3 +46,28 @@ Bu parça da baştan yeniden indirilmeyecek/taranmayacak. İleride ihtiyaç olur
 
 - **Kanıt:** Tam dosya alındı; boyut/satır/fonksiyon/çağrı sayıları ve açık metin taraması yukarıdaki gibidir; `$f56560` yoktur.
 - **Henüz bilinmiyor:** Fonksiyonların oyun paketi hazırlama, şifreleme, çözme veya ağ gönderimindeki rolleri.
+
+
+## Parça 003 — `index_wat_part_003.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_003.wat
+- İnceleme tarihi: 2026-12-07
+- GitHub üzerinden tam içerik alındı; 20.971.497 karakter (yaklaşık 20 MiB).
+- Toplam 696.352 satır.
+- 2.689 adet WASM fonksiyon tanımı bulundu.
+- İlk fonksiyon: `$f4331` (satır 6.780).
+- Son fonksiyon: `$f7019` (satır 696.342).
+- `$f56560` bu parçada tanımlı değil; `call $f56560` referansı da bulunmadı.
+- `$f4423` gövdesinde 5381 (DJB2 başlangıç sabiti) ile birlikte MurmurHash3'te kullanılan `-862048943` ve `461845907` sabitleri görüldü. Bu, fonksiyonun hash hesaplama/karıştırma işi yaptığını güçlü biçimde düşündürüyor; oyun paketi şifrelemesi veya ağ gönderimi olduğuna dair kanıt değildir.
+- `$f6242`–`$f6279` aralığında aynı tipe sahip, benzer gövdeli ve `$f632` çağrısı yapan bir fonksiyon ailesi görüldü. Bit düzeyinde işlemler içeriyorlar; işlevleri ve ağ akışıyla ilişkileri henüz belirlenmedi.
+- Diğer tarama adayları: `$f5951` (çok sayıda byte/bit dönüşümü), `$f6567` (çeşitli yardımcı fonksiyonlara ve `$f4423`'e çağrılar). Bunların paket/şifreleme akışıyla bağlantısı kanıtlanmış değil.
+- Bu parçada açık WebSocket/send/socket/encrypt/decrypt isimleriyle ağ gönderim fonksiyonu tespit edilmedi. WAT sembollerinin optimize edilmiş olması nedeniyle bu tür metin aramalarının negatif sonucu tek başına kesin dışlama değildir.
+- Bu parça, doğrudan aranan `$f56560` fonksiyonunu içermiyor; şimdilik hash/yardımcı rutin adayları içeriyor.
+
+### Parça 003 devam notu
+
+Bu dosya tekrar baştan indirilip taranmayacak. İhtiyaç halinde yalnızca `$f4423`, `$f6242`–`$f6279`, `$f5951` ve `$f6567` gövdeleri ile çağrı ilişkileri hedefli incelenecek. Parçalar arası genel çağrı grafiği oluşturulurken bu bulgular kullanılacak.
+
+- **Kanıt:** Tam içerik alındı; satır/fonksiyon sayıları ve fonksiyon aralığı yukarıdaki gibidir; `$f56560` tanımı ve çağrısı bu parçada yoktur.
+- **Yorum:** `$f4423` hash hesaplama/karıştırma işleviyle güçlü biçimde ilişkili görünür.
+- **Henüz bilinmiyor:** `$f6242`–`$f6279`, `$f5951` ve `$f6567` fonksiyonlarının kesin rolleri; herhangi birinin oyun paketi hazırlama, şifreleme veya gönderim akışında yer alıp almadığı.
