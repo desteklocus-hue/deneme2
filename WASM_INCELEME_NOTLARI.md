@@ -285,3 +285,38 @@ Bu dosya yeniden baştan taranmayacak. Öncelik, büyük gövdeler `$f24404` ve 
 - **Kanıt:** Tam dosya alındı; boyut, satır sayısı, fonksiyon tanımları, çağrı hedefleri, dolaylı çağrı ve komut sayımları hesaplandı; belirtilen fonksiyon gövdeleri hedefli olarak incelendi.
 - **Yorum:** `$f25038` içinde hash finalizer ile uyumlu bir karıştırma adımı bulunuyor; `$f25626` sabit veri kalıbı doğrulama adayı; diğer büyük gövdelerin görevleri belirsiz.
 - **Henüz bilinmiyor:** Adayların diğer parçalardaki çağıranları ve dolaylı tablo hedefleri; hash'in gerçek üst seviye amacı; WASM'nin oyun paketini oluşturan, şifreleyen ve WebSocket'e veren gerçek fonksiyon zinciri.
+
+
+## Parça 014 — `index_wat_part_014.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_014.wat
+- İnceleme tarihi: 2026-12-07
+- GitHub `main` dalından tam dosya içeriği alındı; blob SHA: `2e3f69d957b44fe4cb0c50e9a32b4dbabeb6656e`.
+- Dosya boyutu: 20.971.514 karakter; satır sayısı: 724.902.
+- 3.522 WASM fonksiyon tanımı bulundu. İlk tanım `$f26206`, son tanım `$f29734`. Tanım kimliklerinde altı boşluk aralığı görüldü: `$f28253`, `$f28489`, `$f28498`, `$f28502`, `$f28511` ve `$f28525` bu dosyada tanımlı değil. Bu eksiklerin nedeni bu parçadan belirlenemedi.
+- İlk fonksiyon tanımından önce 1.743 karakterlik bir devam bölümü var. Son fonksiyon `$f29734` dosya sonunda tamamlanmadan kesiliyor; bu nedenle dosyanın iki sınırında tam fonksiyon gövdeleri bulunmuyor.
+- Doğrudan `call $...` biçiminde 13.609 çağrı satırı ve 2.052 farklı çağrı hedefi sayıldı; ayrıca 4.310 `call_indirect` kullanımı var.
+- En sık doğrudan çağrılan hedefler: `$Jf` (1.081), `$f364` (881), `$f373` (773), `$f359` (347), `$f366` (311), `$f383` (282), `$f358` (251), `$f369` (214), `$f362` (205), `$f415` (196). Frekanslar tek başına bu hedeflerin görevini veya ağ/kripto rolünü kanıtlamaz.
+- Dosya genelinde 753 adet `i32.xor` / `i64.xor` toplamı, 330 adet `i32.rotl` / `i64.rotl`, 435 `memory.copy`, 426 `memory.fill` komutu sayıldı. Bu komutlar genel veri işleme ve hash uygulamalarında da görülebildiğinden tek başına şifreleme göstergesi değildir.
+- Açık metin taramasında `WebSocket`, `socket`, `encrypt`, `decrypt`, `crypto`, `packet`, `payload`, `send`, `receive`, `crc`, `GodotWebSocket` ve `_godot_js_websocket_send` eşleşmesi bulunmadı. Sembolleri anonimleştirilmiş WASM'de bu negatif sonuç ağ/kripto işlevlerinin bulunmadığını kanıtlamaz.
+
+### Önemli aday: `$f26232` — RIPEMD-160 sıkıştırma işleviyle güçlü eşleşme
+
+- Fonksiyon gövdesi 52.235 karakter. İki parametre alıyor; `p1` üzerinden 0–60 byte ofsetlerine karşılık gelen 16 adet 32-bit sözcük okunuyor. Sonuç/state sözcükleri `p0` üzerindeki 8, 12, 16, 20 ve 24 byte ofsetlerine yazılıyor.
+- Gövdede 318 `i32.xor`, 318 `i32.rotl` ve 588 `i32.add` işlemi sayıldı. Tekrarlanan beş sözcüklü durum güncellemeleri ve paralel karıştırma örüntüsü, RIPEMD-160 sıkıştırma adımıyla uyumlu.
+- Sabitler arasında `0x5A827999` (1.518.500.249), `0x6ED9EBA1` (1.859.775.393), `0x50A28BE6` (1.352.829.926), `0x5C4DD124` (1.548.603.684), `0x6D703EF3` (1.836.072.691) ve `0x7A6D76E9` (2.053.994.217) bulunuyor. Ayrıca RIPEMD-160'ın negatif sabitlerinin çıkarma biçiminde temsil edilmesiyle uyumlu sabit/işlem örüntüleri görülüyor.
+- Bu yapısal ve sabit eşleşmeleri nedeniyle `$f26232`, RIPEMD-160 compression transform adayı olarak yüksek güvenle sınıflandırıldı. Bu, hash/digest hesaplama işidir; paket şifreleme veya şifre çözme kanıtı değildir.
+- Bu parçada `call $f26232` biçiminde doğrudan çağrı bulunmadı. Fonksiyon gövdesinde bir `call_indirect` var; bunun hedefi ve fonksiyonun gerçek çağrı noktaları henüz çözümlenmedi. Bu nedenle RIPEMD-160 işlevinin oyun paketleri, oturum doğrulaması veya başka bir istemci alt sistemi tarafından kullanıldığı henüz söylenemez.
+
+### Diğer hedefli gözlem: `$f29392`
+
+- `$f29392` yaklaşık 45.803 karakterlik bir fonksiyon; 31 `i32.xor`, 4 `i32.rotl`, 46 `i32.mul`, 9 döngü ve 49 koşullu dallanma içeriyor.
+- Nesne alanları ve bayrak kontrolleri, byte erişimleri ve yardımcı çağrılar da bulunuyor. Bu karışık örüntüden tek başına hash, şifreleme veya paket işlevi sonucu çıkarılamadı; rolü belirsiz aday olarak bırakıldı.
+
+### Parça 014 sonucu ve devam
+
+- **Sonuç:** Bu parçada önceki bölümlere kıyasla daha somut bir kriptografik yapı tespit edildi: `$f26232` RIPEMD-160 sıkıştırma fonksiyonuyla güçlü biçimde eşleşiyor. Bu bulgu hash algoritmasının WASM içinde bulunduğunu destekler; ancak oyun paketinin şifrelenmesiyle aynı şey değildir. Paket gönderim zincirine veya paket içeriğine veri akışı bağlantısı henüz kurulmadı.
+- **Kanıt:** Tam dosya alındı; dosya boyutu, satır/fonksiyon sayıları, çağrı ve opcode sayımları çıkarıldı; `$f26232` gövdesi ve sabitleri hedefli incelendi.
+- **Yorum:** `$f26232` RIPEMD-160 compression transform ile güçlü biçimde eşleşir. `$f29392` için görev sınıflandırması yapılmadı.
+- **Henüz bilinmiyor:** `$f26232` fonksiyonunun gerçek çağıranları, dolaylı tablo hedefi ve çıktısının hangi üst seviye işlemde kullanıldığı; hash'in ağ paketleriyle ilişkisi; gerçek paket şifreleme/çözme fonksiyonunun yeri.
+- **Sonraki adım:** `$f26232` için fonksiyon tablosu/indirect-call hedefini ve tüm parçalardaki çağıranlarını araştır; hash çıktısının hangi veriye uygulandığını doğrula. Hash işlevini paket şifreleme işlevi olarak etiketleme. Paralelde WASM'nin import/export ve tarayıcı WebSocket köprüsüne giden veri akışını izlemeye devam et.
