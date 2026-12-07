@@ -467,3 +467,36 @@ Bu dosya yeniden baştan taranmayacak. Öncelik, büyük gövdeler `$f24404` ve 
 - **Yorum:** `$f49144` içinde MurmurHash3 fmix32 finalizer'ı bulunuyor. 64-bit diziler ayrı hash/karıştırma adayları olarak tutulmalı; henüz standart algoritma veya ağ görevi olarak etiketlenmemeli.
 - **Henüz bilinmiyor:** Hash girdilerinin semantik türü; girdinin ağ paketinden gelip gelmediği; hash çıktısının nerede kullanıldığı; aday fonksiyonların dolaylı çağrı tablosu hedefleri ve gerçek çağıranları; oyun paketini oluşturan, şifreleyen/çözen ve WebSocket'e veren gerçek fonksiyon zinciri.
 - **Sonraki adım:** `$f49144` ve `$f45809/$f45810` için tüm WAT parçalarında çağıranları ve dolaylı tablo referanslarını ara; finalizer'a giren değerin kaynağını ve çıkan değerin tüketildiği noktayı izle. Özellikle hash girdisinin ağ tamponu, paket uzunluğu/opcode veya oyun nesnesi alanı olup olmadığını kanıtla. Hash işlevlerini paket şifreleme olarak etiketleme; WASM import/export ve WebSocket köprüsüne giden tampon akışını paralel izlemeye devam et.
+
+
+## Parça 019 — `index_wat_part_019.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_019.wat
+- İnceleme tarihi: 2026-12-07
+- GitHub `main` dalındaki dosya alındı; blob SHA: `9f09f422e42460cdd1b16271085da7ef2dab0b7b`.
+- Alınan içerik: 20,971,519 karakter, 796,438 satır.
+- Bu parça önceki WAT bölümünün devamından başlıyor: ilk `$f` fonksiyon tanımı satır 875'te `$f51229`; son görülen tanım satır 796427 civarında `$f60421`. İlk 874 satır önceki fonksiyon gövdesinin devamı; son fonksiyon da parça sınırında kesiliyor. Bu nedenle sınırdaki fonksiyonlar tek başına tam gövde kabul edilmemeli.
+- 9,191 adet `$fN` fonksiyon tanımı, 0 doğrudan `call $fN` çağrısı ve 0 `call_indirect` kullanımı sayıldı.
+- Dosya genelinde 0 adet 32/64-bit XOR ve 0 adet 32/64-bit rotate-left komutu bulundu. Rotate-left komutları 30 ayrı fonksiyonda tekil görünüyor; bu fonksiyonların hiçbirinde aynı gövde içinde XOR komutu bulunmadı. XOR yoğunluğu ve rotasyonlar bu parçada tek bir açık hash/şifreleme karıştırma çekirdeği oluşturmuyor.
+- Açık metin taramasında WebSocket/socket, encrypt/decrypt, crypto, packet/payload veya `_godot_js_websocket_send` gibi anlamlı adlandırılmış ağ/şifreleme sembolleri bulunmadı. Anonim/optimize WASM sembolleri nedeniyle bu negatif tarama tek başına dışlayıcı değildir.
+
+### Önemli bulgu: `$f56560` tanımı bu parçada bulundu
+
+- `$f56560` satır 540.597'de başlıyor; 6 adet `i32` parametresi var ve gövdesi 142 satır.
+- Gövde içindeki doğrudan çağrılar: `$f360`, `$f576`, `$f8080` ve `$Jf`; ayrıca `$a.Af` adlı import/host-call biçimindeki sembole çağrı yapıyor. Çağrı argümanları arasında sabit `458` ve `459` değerleri bulunuyor.
+- Akış, `$a.Af` çağrısının sonucunu kontrol ediyor; negatif sonuçta hata kodu `5` yazıp çıktı alanını sıfırlıyor, aksi durumda `$f8080` ile sonucu çıktı yapısına aktarıyor. Ayrıca referans sayacı azaltma ve gerekirse `$Jf` temizleme çağrıları var.
+- Bu yapı, dış/host fonksiyon çağrısı ve sonuç tamamlama/çıktı işleme sarmalayıcısıyla uyumludur. Ancak `$a.Af` sembolünün hangi JavaScript/Godot metoduna karşılık geldiği bu parçada çözümlenmiyor. Dolayısıyla `$f56560`'ı doğrudan oyun paketi şifreleme veya WebSocket gönderme fonksiyonu olarak etiketlemek için kanıt yok.
+- Bu dosya içinde `call $f56560` biçiminde doğrudan çağrı bulunmadı. Dolaylı çağrı tablosu hedefi veya diğer parçalardan gelen çağıran ilişkisi henüz kurulmadı. Önceki notlarda `$f56560` için izlenen gönderim/host-köprüsü hipotezi, bu gövdeyle birlikte yeniden değerlendirilmelidir; bu bulgu tek başına gönderim zincirini doğrulamaz.
+
+### Hash/şifreleme değerlendirmesi
+
+- XOR sayısı yüksek olsa da rotate-left komutlarının XOR ile aynı fonksiyon gövdesinde birleşmemesi ve `$f56560` gövdesinde XOR/rotasyon bulunmaması, bu parçadan yeni bir hash veya şifreleme algoritması çıkarmayı desteklemiyor.
+- Bu parçada MurmurHash3, RIPEMD-160 veya önceki parçalardaki hash adaylarıyla algoritmik olarak birebir eşleşen yeni bir çekirdek saptanmadı.
+- **Paket gönderimi/şifreleme:** Oyun paketinin bu parçada şifrelendiği/çözüldüğü veya WebSocket'e verildiği doğrudan gösterilemedi. Önceki rapordaki PacketWriter → `Net.send(writer)` → `connection.send_payload` → `MSG_DATA` → WebSocketTransport → `Platform.socket_send()` → JS `obj.send()` katman zinciri, bu WAT kesitiyle henüz yeni bir WASM fonksiyonuna bağlanmış değil.
+
+### Parça 019 sonucu ve devam
+
+- **Kanıt:** `$f56560` fonksiyon gövdesi ve çağrı listesi çıkarıldı; fonksiyonun `$a.Af` host-call sembolüne gittiği ve sonucu `$f8080` üzerinden işlediği görüldü. Parça genelinde fonksiyon/çağrı/XOR/rotasyon sayımları yapıldı.
+- **Yorum:** `$f56560` host-call/sonuç işleme sarmalayıcısı adayıdır; doğrudan şifreleme veya socket-send fonksiyonu olduğu kanıtlanmamıştır. Bu nedenle önceki parçalardaki `$f56560` atfı artık gövde kanıtıyla güncellenmeli, fakat görev etiketi kesinleştirilmemelidir.
+- **Henüz bilinmiyor:** `$a.Af` importunun gerçek JS/Godot hedefi; 458/459 sabitlerinin anlamı; `$f56560` fonksiyonunun dolaylı tablo hedefleri ve diğer parçalardaki çağıranları; bu çağrıya giren verinin oyun paketi olup olmadığı.
+- **Sonraki adım:** `$a.Af` importunun tanımını/import tablosundaki eşlemesini bul; 458 ve 459 metod/seçici değerlerini çöz; `$f56560` için tüm WAT parçalarında doğrudan ve dolaylı çağıranları ara. Ardından bu yolun `Platform.socket_send()` / `obj.send()` hattına veri taşıyıp taşımadığını doğrula. Paket şifrelemesi bulunduğu sonucuna varmak için şifreleme öncesi/sonrası tampon veri akışı ve algoritmik kanıt beklenmeli.
