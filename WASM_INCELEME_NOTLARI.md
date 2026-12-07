@@ -250,3 +250,38 @@ Bu dosya yeniden baştan taranmayacak. Öncelik, büyük gövdeler `$f24404` ve 
 - **Yorum:** `$f24876` byte düzeyinde dönüşüm; `$f24912` hash/karıştırma; `$f24875` büyük ölçekli bellek/veri işleme adayıdır.
 - **Henüz bilinmiyor:** Bu fonksiyonların gerçek uygulama rolleri, çağrı/tablo ilişkileri ve oyun paketi hazırlama, şifreleme/çözme veya ağ gönderim zincirine katkıları.
 
+
+
+## Parça 013 — `index_wat_part_013.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_013.wat
+- İnceleme tarihi: 2026-12-07
+- GitHub `main` dalından tam dosya içeriği alındı; blob SHA: `6b201b4a7ce235d37139825c294b324b975115c6`.
+- Dosya boyutu: 20.971.511 karakter; 528.227 satır.
+- 1.167 WASM fonksiyon tanımı bulundu; ilk tanım `$f25037` (satır 1.769), son tanım `$f26205` (satır 527.835). Fonksiyon kimlikleri `$f25037`–`$f26205` aralığında kesintisiz.
+- Dosyanın ilk 1.768 satırı önceki parçadan devam eden bir fonksiyon gövdesidir. Son fonksiyon `$f26205` dosya sonunda tamamlanmadan kesilir; bu iki sınırın gövdeleri bu parçada tam değildir.
+- Doğrudan `call $...` biçiminde 25,043 çağrı ve 1,962 farklı doğrudan çağrı hedefi sayıldı; ayrıca 763 `call_indirect` kullanımı bulundu.
+- En sık doğrudan çağrılan hedefler: `$Jf` (3.938), `$f357` (2.847), `$f358` (1.081), `$f361` (802), `$f367` (792), `$f363` (725), `$f362` (654), `$f371` (417), `$f376` (407), `$f377` (407). Bunlar çağrı frekanslarıdır; tek başına işlevsel anlam veya ağ rolü göstermez.
+- Dosya genelinde 424 `i32.xor`, 74 `i64.xor`, 41 `rotl`, 269 `memory.copy`, 303 `memory.fill`, 2449 `v128` ailesi ve 103 `i8x16` komutu sayıldı. Bu komutların varlığı tek başına şifreleme kanıtı değildir.
+- `$f25038` (satır 1.817; yaklaşık 141.871 karakter) iki parametreli bir rutin. İçinde veri başlığı/alan kontrolleri, `0x6246` ve `0x78` sabitleriyle byte imza kontrolü ve `0x7feb352d` (2.146.121.005) ile `0x846ca68b` (işaretli gösterimle -2.073.254.261) sabitlerini kullanan XOR-kaydırma-çarpma karıştırması görülüyor. Bu iki sabit ve işlem dizisi 32 bit hash finalizer/avalanche örüntüsüyle uyumludur. Fonksiyonun bütünü veri doğrulama/işleme akışı içeriyor; hash alt işleminin tam olarak hangi veriyi doğruladığı ve üst seviye kullanım amacı bu parçadan kesinleşmiyor. Şifreleme olarak sınıflandırılmadı.
+- `$f25626` (satır 253.582; yaklaşık 448.047 karakter) altı `i64.xor` içeriyor; sabit 64 bit değerlerle yüklenen alanları karşılaştıran kontroller mevcut. Bu, sabit imza/kalıp doğrulama veya veri kontrolüyle uyumlu olabilir; şifreleme ya da paket kodu olduğu kanıtlanmadı.
+- `$f25627` (satır 261.298; yaklaşık 378.590 karakter), `$f25630` (satır 268.303; yaklaşık 181.417 karakter) ve `$f25655` (satır 281.743; yaklaşık 277.726 karakter) XOR, bellek kopyalama ve alan dönüşümleri içeriyor. XOR kullanımları çoğunlukla maskeleme, işaret/alan dönüştürme veya bit düzeyinde kontrol örüntülerinde; tek başına kriptografik algoritma göstergesi değil.
+- `$f25658` (satır 285.431; yaklaşık 7.000.718 karakter) parçanın en büyük fonksiyon gövdesi. 37 doğrudan çağrı, 40 `i32.xor`, 11 `memory.copy` ve 1 `memory.fill` içeriyor; `rotl` örüntüsü görülmedi. Gövde çok büyük ve karmaşık olmakla birlikte bu sayımlar, XOR'ların anahtar akışı/şifreleme döngüsü oluşturduğunu göstermiyor. İşlevsel rolü belirlenmedi; yalnızca boyutundan hareketle ağ veya kripto adayı olarak sınıflandırılmamalı.
+- `$f25801` (satır 359.358; yaklaşık 995.807 karakter) 418 doğrudan çağrı, 13 `i32.xor`, 14 `memory.copy` ve 39 `memory.fill` içeriyor. XOR örneklerinin bir kısmı işaret/maske ve sınır kontrolleri biçiminde. Paket veya şifreleme işlevi olduğu gösterilmedi.
+- `$f26062` (satır 478.448; yaklaşık 332.396 karakter) 1.500 doğrudan çağrı içeriyor; çok sayıda yardımcı çağrı nedeniyle hedefli çağrı grafiği incelemesi için ayrılabilir. Bu parçada doğrudan ağ/şifreleme rolü kanıtlanmadı.
+- Bu parçada açık metin taramasında `WebSocket`, `socket`, `encrypt`, `decrypt`, `crypto`, `packet`, `payload`, `send`, `receive`, `crc`, `GodotWebSocket` veya `_godot_js_websocket_send` tanımlayıcıları bulunmadı. Sembolleri anonimleştirilmiş WASM'de bu negatif arama, ağ/kripto işlevlerinin kesinlikle bulunmadığını kanıtlamaz.
+- Önceki parçada incelenen `$f24875`, `$f24876`, `$f24912`, `$f24964`, `$f25012` ve `$f25032` için bu parçada doğrudan `call` referansı bulunmadı. Bu sonuç yalnızca bu dosyanın metinsel doğrudan çağrılarını kapsar; dolaylı tablo bağlantılarını veya diğer parçalardaki çağıranları dışlamaz.
+- **Sonuç:** Parça 013'te en somut ayırt edilebilir örüntü, `$f25038` içindeki bilinen 32 bit hash karıştırma sabitleridir; bu bulgu şifreleme değil hash/karıştırma yönündedir. `$f25658` gibi çok büyük gövdeler ve XOR/SIMD kullanan diğer rutinler için ağ, paket hazırlama veya şifreleme bağlantısı kurulamadı. Bu parçada da oyun paketinin şifrelenmesi ya da WebSocket'e gönderilmesi kanıtlanmadı.
+
+### Parça 013 devam notu
+
+Öncelikli hedefli inceleme sırası:
+1. `$f25038`: hash karıştırmasının girdi/çıktı alanlarını ve çağıranlarını incele; `0x6246 0x78` imza kontrolünün hangi veri türüne ait olduğunu belirle.
+2. `$f25626`: sabit 64 bit XOR karşılaştırmalarının doğruladığı veri imzasını/kalıbını belirle.
+3. `$f25658`: 7 MB'lık gövdeyi baştan sona tekrar taramak yerine, 40 XOR noktasının çevresindeki veri akışını ve `$f3282`, `$f8517`, `$f10827`, `$f15035` çağrı ilişkilerini hedefli incele.
+4. `$f26062`: 1.500 doğrudan çağrının hedeflerini ve üst çağıranlarını çıkar; yalnızca ağ köprüsüne veri akışı kurulursa gönderim zinciri adayı olarak ilerlet.
+5. Önceki parçalarda bulunan adaylarla birlikte WASM import/export ve fonksiyon tablosu ilişkisini takip et; isim benzerliği veya opcode sayımıyla sonuç çıkarma.
+
+- **Kanıt:** Tam dosya alındı; boyut, satır sayısı, fonksiyon tanımları, çağrı hedefleri, dolaylı çağrı ve komut sayımları hesaplandı; belirtilen fonksiyon gövdeleri hedefli olarak incelendi.
+- **Yorum:** `$f25038` içinde hash finalizer ile uyumlu bir karıştırma adımı bulunuyor; `$f25626` sabit veri kalıbı doğrulama adayı; diğer büyük gövdelerin görevleri belirsiz.
+- **Henüz bilinmiyor:** Adayların diğer parçalardaki çağıranları ve dolaylı tablo hedefleri; hash'in gerçek üst seviye amacı; WASM'nin oyun paketini oluşturan, şifreleyen ve WebSocket'e veren gerçek fonksiyon zinciri.
