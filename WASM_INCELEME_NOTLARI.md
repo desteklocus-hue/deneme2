@@ -71,3 +71,29 @@ Bu dosya tekrar baştan indirilip taranmayacak. İhtiyaç halinde yalnızca `$f4
 - **Kanıt:** Tam içerik alındı; satır/fonksiyon sayıları ve fonksiyon aralığı yukarıdaki gibidir; `$f56560` tanımı ve çağrısı bu parçada yoktur.
 - **Yorum:** `$f4423` hash hesaplama/karıştırma işleviyle güçlü biçimde ilişkili görünür.
 - **Henüz bilinmiyor:** `$f6242`–`$f6279`, `$f5951` ve `$f6567` fonksiyonlarının kesin rolleri; herhangi birinin oyun paketi hazırlama, şifreleme veya gönderim akışında yer alıp almadığı.
+
+
+## Parça 004 — `index_wat_part_004.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_004.wat
+- İnceleme tarihi: 2026-12-07
+- GitHub üzerinden tam içerik alındı; 20.971.509 karakter (yaklaşık 20 MiB).
+- Toplam 654.436 satır.
+- 2.516 WASM fonksiyon tanımı bulundu; ilk tanım `$f7020` (satır 57), son tanım `$f9535` (satır 652.406).
+- Fonksiyon kimlikleri bu parçada `$f7020`–`$f9535` aralığında kesintisiz ilerliyor.
+- Dosyanın ilk satırları önceki bir fonksiyon gövdesinin ortasından başlıyor; sonu da `$f9535` gövdesinin ortasında kesiliyor. Bu nedenle iki uçtaki gövdeler bu parçada tam değil.
+- `$f56560` bu parçada tanımlı değil ve `call $f56560` referansı da bulunmadı.
+- Doğrudan `call $fN` taramasında en sık çağrılanlar: `$f357` (1.487), `$f358` (1.230), `$f360` (870), `$f362` (747), `$f359` (704), `$f363` (457), `$f367` (451), `$f364` (416), `$f371` (392), `$f370` (382). Bu hedefler önceki parçalarda da görülen ortak runtime/yardımcı fonksiyonlar; çağrı sıklığı tek başına ağ/şifreleme anlamına gelmez.
+- Hedefli gövde incelemesinde `$f7023`, 24 bayt aralıklı üç adet f64 bileşenden oluşan vektörleri uzunluklarına göre normalize ediyor. Bu, matematik/3B vektör yardımcı rutiniyle uyumlu; ağ paketi işlevi olduğuna dair kanıt yok.
+- `$f7030` ve `$f7031`, komşu piksel byte değerlerini/kanallarını okuyup eşik ve tablo dönüşümleriyle piksel byte'larını yazan benzer rutinler. Görünen gövdeler görüntü/piksel işleme tarafına işaret ediyor; ağ/şifreleme kanıtı değil.
+- Parçada `memory.copy`, `memory.fill`, SIMD (`v128`) ve atomik işlemler mevcut; bunlar genel runtime, bellek ve performans kodlarında da kullanıldığından tek başına kripto veya paket işleme göstergesi sayılmadı.
+- Açık WebSocket/socket/send/receive/encrypt/decrypt adları bulunmuyor. WAT fonksiyon isimlerinin anonim olması nedeniyle bu negatif metin taraması ilgili işlevlerin kesinlikle bulunmadığını kanıtlamaz.
+- Bu parçada oyun paketi hazırlama, şifreleme/çözme veya `_godot_js_websocket_send` çağrı zinciri kanıtlanmadı.
+
+### Parça 004 devam notu
+
+Bu dosya tekrar baştan indirilmeyecek/taranmayacak. İleride ihtiyaç olursa yalnızca seçilen fonksiyon gövdeleri ve çağrı ilişkileri hedefli incelenecek. Parçalar arası grafik oluşturulurken `$f357`–`$f375` gibi ortak çağrı hedefleri, fonksiyon tanımının bulunduğu parça ile çağrı referansının bulunduğu parçalar birlikte ele alınacak.
+
+- **Kanıt:** Tam dosya alındı; satır/fonksiyon sayıları, fonksiyon aralığı ve `$f56560` yokluğu doğrulandı.
+- **Yorum:** `$f7023` vektör normalizasyonu; `$f7030`/`$f7031` piksel/görüntü işleme rutinleriyle uyumlu.
+- **Henüz bilinmiyor:** Bu parçadaki diğer anonim fonksiyonların oyun paketi, şifreleme/çözme veya ağ gönderim zincirine katkısı.
