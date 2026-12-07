@@ -349,3 +349,42 @@ Bu dosya yeniden baştan taranmayacak. Öncelik, büyük gövdeler `$f24404` ve 
 - **Kanıt:** Tam dosya alındı; boyut, satır/fonksiyon tanımı, doğrudan/dolaylı çağrı ve temel opcode sayımları hesaplandı; `$f30655`, `$f29908`, `$f29914`, `$f30703` ve `$f31140` hedefli incelendi.
 - **Yorum:** `$f30655` MurmurHash3 32-bit finalizer ile güçlü biçimde uyumlu hash/karıştırma adayıdır.
 - **Henüz bilinmiyor:** `$f30655` hash çıktısının üst seviye amacı; `$f7421` çağrısının gerçek veri türü ve sonraki kullanım zinciri; oyun paketini oluşturan, şifreleyen ve WebSocket'e veren gerçek fonksiyon zinciri.
+
+
+## Parça 016 — `index_wat_part_016.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_016.wat
+- İnceleme tarihi: 2026-12-07
+- GitHub `main` dalından tam dosya içeriği alındı; blob SHA: `d69535f42b6ad68b8779cafcb3cdbf98f70b6fb5`.
+- Dosya boyutu: 20.971.509 karakter; satır sayısı: 867.672.
+- 7.026 WASM fonksiyon tanımı bulundu. İlk tanım `$f33689` (satır 24.774), son tanım `$f40714` (satır 867.578). Tanım kimlikleri bu aralıkta kesintisiz.
+- İlk 24.773 satır, önceki parçadan devam eden bir fonksiyon gövdesidir; bu nedenle dosyanın başı yeni bir fonksiyon tanımıyla başlamaz.
+- Doğrudan `call $...` biçiminde 47.056 çağrı satırı ve 2.073 farklı doğrudan çağrı hedefi sayıldı; ayrıca 2.612 `call_indirect` kullanımı bulundu.
+- En sık doğrudan çağrılan hedefler: `$Jf` (5.084), `$f384` (2.484), `$f357` (2.395), `$f359` (2.363), `$f360` (2.216), `$f386` (2.077), `$f361` (1.449), `$f364` (1.426), `$f400` (1.264), `$f397` (1.156). Çağrı sıklıkları tek başına hedeflerin işlevini veya ağ/kripto rolünü kanıtlamaz.
+- Dosya genelinde 428 `i32.xor`, 78 `i64.xor`, 12 `i64.rotl`, 0 `i32.rotl`, 201 `memory.copy`, 57 `memory.fill`, 2.612 `call_indirect`, 7.379 `v128`, 953 `i32.mul` ve 321 `i64.mul` komutu sayıldı. XOR, rotasyon, çarpma ve SIMD komutları tek başına şifreleme kanıtı değildir.
+- Açık metin taramasında `WebSocket`, `socket`, `encrypt`, `decrypt`, `crypto`, `packet`, `payload`, `send`, `receive`, `crc`, `GodotWebSocket` veya `_godot_js_websocket_send` eşleşmesi bulunmadı. Anonimleştirilmiş WASM sembollerinde bu negatif arama, ağ/kripto işlevlerinin bulunmadığını kanıtlamaz.
+
+### Önemli aday: `$f40048` — XXH64 ailesiyle güçlü yapısal eşleşme
+
+- Fonksiyon satır 793.217'de başlıyor; gövdesi yaklaşık 3.733 karakter. İki parametre alıyor (`p0: i32`, `p1: i32`) ve `i64` sonuç döndürüyor. İlk parametre bellek adresi, ikinci parametre uzunluk olarak kullanılıyor.
+- Uzunluk en az 32 byte olduğunda 32 byte'lık bloklar halinde dört adet 64-bit sözcük okunuyor. Her sözcük üzerinde `0xC2B2AE3D27D4EB4F` (işaretli gösterimle -4417276706812531889) ile çarpma, toplama, 31 bit sola döndürme ve `0x9E3779B185EBCA87` (işaretli gösterimle -7046029288634856825) ile çarpma uygulanıyor.
+- Dört akümülatör daha sonra 7, 1, 12 ve 18 bit döndürmelerle birleştiriliyor. Bu 32-byte stripe / dört 64-bit lane / rotasyon ve çarpma örüntüsü XXH64 (xxHash 64-bit) ailesinin temel yapısıyla güçlü biçimde örtüşüyor. Kısa girdiler için `0x27D4EB2F165667C5` (2870177450012600261) sabiti kullanılıyor.
+- Bununla birlikte, gövdedeki bazı merge/karıştırma sabitleri standart XXH64 referans sabitleriyle birebir aynı görünmüyor. Bu nedenle en temkinli sınıflandırma **XXH64 ailesinden türemiş veya benzer, 64-bit non-cryptographic hash adayı**dır; standart XXH64'ün birebir uygulaması olduğu kesinleştirilmedi.
+- Fonksiyon sonunda `$f12405` çağrısı var. Bu hedefin ilgili önceki parçalardaki tanımı ve çağrı bağlamı ayrıca incelenmeden kısa girdi/tail işleme rolü kesinleştirilmemeli.
+- Bu dosyada `$f40048`'i doğrudan çağıran bir fonksiyon bulunmadı. Dolaylı çağrı tablosu üzerinden kullanılıp kullanılmadığı ve hash sonucunun hangi üst seviye alt sistemde tüketildiği bilinmiyor.
+- Bu bulgu bir hash/karıştırma rutini yönündedir; şifreleme, paket bütünlüğü kontrolü veya ağ kimlik doğrulaması olarak yorumlanamaz.
+
+### Diğer XOR kullanan adaylar
+
+- `$f38307`, `$f38314`, `$f38330` ve `$f38333` gövdelerinde 12–36 arası XOR kullanımı bulundu. Bu rutinlerde `-1640531535` (0x9E3779B1) ve 64-bit sabitlerle çarpma, bellek tamponları/alanları, kaydırmalar ve çok sayıda yardımcı çağrı görülüyor.
+- `$f38330` ve `$f38333` özellikle büyük tampon/nesne durumları, indeks ve sınır hesapları içeriyor. Mevcut gövde kesitleri bu fonksiyonların paket şifreleme veya ağ gönderim rutini olduğunu göstermiyor; görevleri bu incelemede sınıflandırılmadı.
+- `$f40048` dışında bu parçada yüksek sayıda rotasyon içeren başka bir fonksiyon gövdesi bulunmadı; toplam 12 adet `i64.rotl` işleminin tamamı `$f40048` içinde.
+- Bu parçada hash adayı `$f40048` için önceki bölümlerdeki `$f20461`, `$f25038`, `$f26232` ve `$f30655` ile aynı algoritma olduğu sonucu çıkarılmadı. Bunlar ayrı adaylar olarak tutulmalı.
+
+### Parça 016 sonucu ve devam
+
+- **Sonuç:** Parça 016'da en belirgin yeni bulgu, `$f40048` fonksiyonunun XXH64 ailesiyle güçlü yapısal benzerlik gösteren 64-bit hash rutini olmasıdır. Bazı sabitlerin standart XXH64 ile birebir örtüşmemesi nedeniyle birebir algoritma eşleşmesi kesinleştirilmedi. Bu bulgu şifreleme kanıtı değildir.
+- **Kanıt:** Tam dosya alındı; boyut, satır/fonksiyon sayıları, doğrudan/dolaylı çağrı ve opcode sayımları çıkarıldı; `$f40048` gövdesi ve seçili XOR kullanan fonksiyonlar hedefli incelendi.
+- **Yorum:** `$f40048` büyük olasılıkla 64-bit non-cryptographic hash/karıştırma işlevi; diğer XOR kullanan adayların rolleri belirsiz.
+- **Henüz bilinmiyor:** `$f40048`'in dolaylı çağrı tablosu ve üst seviye çağıranları; `$f12405` yardımcı çağrısının tam rolü; hash çıktısının hangi veriye uygulandığı ve nerede kullanıldığı; oyun paketini oluşturan, şifreleyen/çözen ve WebSocket'e veren gerçek fonksiyon zinciri.
+- **Sonraki adım:** `$f40048` için önceki parçalardaki tanımları/çağıranları ve fonksiyon tablosu kullanımını incele; hash girdisinin ve sonucunun veri akışını izle. Bunu paralel olarak WASM import/export ve tarayıcı WebSocket köprüsüne giden gerçek tampon akışıyla ilişkilendir. Hash işlevini paket şifreleme olarak etiketleme.
