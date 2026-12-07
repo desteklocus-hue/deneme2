@@ -590,3 +590,63 @@ Bu dosya yeniden baştan taranmayacak. Öncelik, büyük gövdeler `$f24404` ve 
 - **Yorum:** Bu parça WAT modülünün statik veri segmentleri bölümüdür; içerik ağırlıklı olarak motor/runtime metinleri ve ikili statik tablolardan oluşur. Görülen ağ/kriptografi kelime parçaları tek başına işlevsel kanıt değildir.
 - **Paket gönderimi/şifreleme:** Bu parçada paket hazırlama, şifreleme/çözme veya WebSocket gönderimi yapan bir fonksiyon bulunmuyor; bölüm statik data içeriyor.
 - **Sonraki adım:** Parça 022 için fonksiyon analizi gerekmiyor. Önceki parçalardaki adayların (özellikle `$f56560`/`$a.Af`, `$If` host-call'ları, `$f68535`, `$f69301`, `$f72738` ve `$f73179`) çağıranları, import eşlemeleri ve veri akışları üzerinden birleştirilmesine devam edilmeli.
+
+
+## İkinci aşama — Çalışma zamanı WebSocket gönderim izinin WAT fonksiyonlarıyla eşleştirilmesi
+
+- İnceleme tarihi: 2026-12-07
+- Ek incelenen mevcut depo dosyaları: `çıktı.txt`, `ko_functions.txt`, `ko_trace_functions.txt`.
+- Bu aşamada 22 WAT parçası baştan taranmadı; daha önce çıkarılmış fonksiyon gövdeleri ve çalışma zamanı kayıtları çapraz eşleştirildi.
+
+### Kesin çalışma zamanı kanıtı: `$f56560` WebSocket.send çağrı zincirinde
+
+`çıktı.txt` içindeki `[KO SEND STACK]` kaydı şu çağrı sırasını veriyor:
+
+```text
+WebSocket.send
+  send @ VM69459:58
+    _godot_js_wrapper_object_call @ index.js:1
+      $func56560 @ index.wasm:0x1cf3a59
+        $func7421 @ index.wasm:0x41d934
+          $func2316 @ index.wasm:0x16c6ef
+            $func43550 @ index.wasm:0x19c4f54
+              $func9026 @ index.wasm:0x4ed7b3
+                ... aynı f7421 → f2316 → f43550 → f9026 dizisi birkaç kez ...
+                  $func792
+                    $func5102
+                      $func661
+                        $func24191
+                          $func24194
+                            $func65964
+                              $func18974
+                                $func21781
+                                  callUserCallback @ index.js:1
+```
+
+- **Kanıt:** `WebSocket.send` çağrısının hemen altındaki WASM/JS köprüsü `_godot_js_wrapper_object_call`; onun hemen altındaki WASM fonksiyonu `$f56560`. Bu nedenle `$f56560`, bu kaydedilmiş gerçek gönderim çağrısında JavaScript WebSocket `send` metoduna giden doğrudan WASM köprü fonksiyonudur.
+- **Önemli düzeltme:** Parça 019 değerlendirmesinde `$f56560` için “WebSocket gönderimiyle bağlantı kanıtlanmadı” denmişti. Bu ifade yalnızca statik WAT gövdesine dayanıyordu ve artık çalışma zamanı stack trace ile güncellenmelidir. `$f56560`'ın en az bir gerçek `/15001` gönderiminde kullanıldığı kanıtlandı.
+- `$f56560` WAT gövdesi altı `i32` parametre alıyor; `$f576`, `$a.Af` ve `$f8080` çağrılarını içeriyor. `$a.Af` çağrısına sabit 458 ve 459 değerleri aktarılıyor. Stack trace, bu çağrının çalışma zamanında `_godot_js_wrapper_object_call` üzerinden `WebSocket.send` metoduna ulaştığını doğruluyor. 458/459 değerlerinin tam iç anlamı henüz bağımsız olarak çözülmedi.
+- `ko_functions.txt` içinde `$f7421`, `$f2316`, `$f43550`, `$f9026` ve `$f56560` gövdeleri mevcut. Böylece stack trace'deki fonksiyon kimliklerinin statik WAT gövdeleriyle eşleştirilebildiği doğrulandı.
+- `$f43550` gövdesinde durum/bağlantı alanlarını kontrol eden bir döngü bulunuyor; uygun kayıt bulunduğunda `$f2316` çağrılıyor. `$f2316` daha büyük bir işlem gövdesi ve kendi içinde çok sayıda doğrudan/dolaylı çağrı içeriyor. `$f7421` ise dolaylı fonksiyon tablosu çağrıları kullanıyor. Bu fonksiyonların üst seviye semantik isimleri henüz bilinmiyor; çağrı izindeki konumları kanıt, “paket şifreleyici” gibi etiketler ise şu aşamada kanıtsız olur.
+- Stack'te `f9026 → f43550 → f2316 → f7421` dizisinin tekrarlanması, aynı callback/işlem yolunun iç içe çağrıldığını gösteriyor. Tek başına bunun ağ paketlerini parçaladığı, kuyrukladığı veya yeniden denediği sonucuna varılamaz.
+
+### Gerçek WebSocket gönderimine verilen tampon
+
+`çıktı.txt` içinde aynı `wss://play.mykoretro.com/tcp/127.0.0.1/15001?v=1` hedefine gönderilen üç örnek kayıt var. Her biri 28 byte:
+
+```text
+03 37 14 01 00 00 00 00 00 aa 55 0d 00 d8 10 d5 9b 91 58 ab c2 43 42 22 19 71 55 aa
+03 4a 14 01 00 00 00 00 00 aa 55 0d 00 d9 10 d5 9b 91 58 ab 29 44 85 89 8c 45 55 aa
+03 5d 14 01 00 00 00 00 00 aa 55 0d 00 de 10 d5 9b 91 58 ab 29 44 4c e4 ed 21 55 aa
+```
+
+- **Kanıt:** Bu 28 byte'lık değerler JavaScript `WebSocket.send` çağrısına verilen gerçek gönderim verileridir; dolayısıyla `$f56560` üzerinden geçen çağrının hedefi yalnızca soyut bir host-call değil, oyun istemcisinin `/15001` WebSocket gönderimidir.
+- **Yorum:** Verinin başındaki 9 byte'lık bölüm ile `AA 55 ... 55 AA` çerçeve benzeri bölüm ayrı ayrı incelenmeye değer. Ancak yalnızca bu örneklerden ilk 9 byte'ın anlamı, iç çerçevenin opcode/uzunluk alanları veya şifrelemenin nerede yapıldığı kesinleştirilemez.
+- Bu kayıtlar gönderim tamponunun WebSocket'e verildiği son noktayı gösterir; şifreleme öncesindeki orijinal oyun paketi tamponunu gösterdiği henüz kanıtlanmış değildir.
+
+### Güncellenmiş sonuç
+
+- **Kanıtlandı:** `$f56560 → _godot_js_wrapper_object_call → WebSocket.send` çalışma zamanı bağlantısı; gerçek `/15001` gönderimi; 28 byte'lık gönderim örnekleri.
+- **Kısmen eşleştirildi:** `$f9026 → $f43550 → $f2316 → $f7421 → $f56560` gönderim stack'indeki WASM fonksiyon zinciri. Statik gövdeler mevcut; her fonksiyonun veri üzerindeki kesin rolü henüz adlandırılmadı.
+- **Henüz kanıtlanmadı:** Gönderim tamponunun hangi fonksiyonda oluşturulduğu; şifreleme/obfuscation dönüşümünün nerede yapıldığı; şifreleme öncesi ve sonrası bellek adresleri; gelen yöndeki WebSocket verisinin çözülme ve paket ayrıştırma zinciri.
+- **Öncelikli sonraki analiz:** `$f56560` giriş parametrelerinin çalışma anında aldığı değerleri ve bellek işaretçilerini belirlemek; `$a.Af` importunun JS köprü implementasyonundaki argüman düzenini çıkarmak; `$f7421`, `$f2316`, `$f43550`, `$f9026` arasındaki tampon işaretçisi/uzunluk aktarımını izlemek. Ardından aynı yöntem gelen WebSocket yönüne uygulanmalı.
