@@ -1,0 +1,395 @@
+
+========================================
+FUNCTION INDEX: 26807
+========================================
+XOR: 318
+
+--- FUNCTION HEADER ---
+(func $f26232 (type $t1) (param $p0 i32) (param $p1 i32)
+    (local $l2 i32) (local $l3 i32) (local $l4 i32) (local $l5 i32) (local $l6 i32) (local $l7 i32) (local $l8 i32) (local $l9 i32) (local $l10 i32) (local $l11 i32) (local $l12 i32) (local $l13 i32) (local $l14 i32) (local $l15 i32) (local $l16 i32) (local $l17 i32) (local $l18 i32) (local $l19 i32) (local $l20 i32) (local $l21 i32) (local $l22 i32) (local $l23 i32) (local $l24 i32) (local $l25 i32) (local $l26 i32) (local $l27 i32) (local $l28 i32) (local $l29 i32) (local $l30 i32) (local $l31 i32) (local $l32 i32) (local $l33 i32) (local $l34 i32) (local $l35 i32)
+    global.get $g0
+    i32.const 112
+    i32.sub
+    local.tee $l15
+    global.set $g0
+    local.get $l15
+
+--- CALL INSTRUCTIONS ---
+
+--- MEMORY OPERATIONS ---
+i32.load align=1
+i32.store offset=48
+i32.load offset=4 align=1
+i32.store offset=52
+i32.load offset=8 align=1
+i32.store offset=56
+i32.load offset=12 align=1
+i32.store offset=60
+i32.load offset=16 align=1
+i32.store offset=64
+i32.load offset=20 align=1
+i32.store offset=68
+i32.load offset=24 align=1
+i32.store offset=72
+i32.load offset=28 align=1
+i32.store offset=76
+i32.load offset=32 align=1
+i32.store offset=80
+i32.load offset=36 align=1
+i32.store offset=84
+i32.load offset=40 align=1
+i32.store offset=88
+i32.load offset=44 align=1
+i32.store offset=92
+i32.load offset=48 align=1
+i32.store offset=96
+i32.load offset=52 align=1
+i32.store offset=100
+i32.load offset=56 align=1
+i32.store offset=104
+i32.load offset=60 align=1
+i32.store offset=108
+i32.load offset=24
+i32.load offset=8
+i32.load offset=20
+i32.load offset=16
+i32.load offset=12
+i32.store offset=8
+i32.store offset=40
+i32.store offset=16
+i32.store offset=24
+i32.store offset=12
+i32.store offset=28
+i32.store offset=36
+i32.store offset=44
+i32.store offset=32
+i32.store offset=20
+i32.load
+
+========================================
+FUNCTION INDEX: 11513
+========================================
+XOR: 312
+
+--- FUNCTION HEADER ---
+(func $f10938 (type $t1) (param $p0 i32) (param $p1 i32)
+    (local $l2 i32) (local $l3 i32) (local $l4 i32) (local $l5 i32) (local $l6 i32) (local $l7 i32) (local $l8 i32) (local $l9 i32) (local $l10 i32) (local $l11 i32) (local $l12 i32) (local $l13 i32) (local $l14 i32) (local $l15 i32) (local $l16 i32) (local $l17 i32) (local $l18 i32) (local $l19 i32) (local $l20 i32) (local $l21 i32) (local $l22 i32) (local $l23 i32) (local $l24 i32) (local $l25 i32) (local $l26 i32) (local $l27 i32) (local $l28 i32) (local $l29 i32) (local $l30 i32) (local $l31 i32) (local $l32 i32) (local $l33 i32) (local $l34 i32) (local $l35 i32) (local $l36 i32) (local $l37 i32) (local $l38 i32) (local $l39 i32) (local $l40 i32) (local $l41 i32) (local $l42 i32) (local $l43 i32) (local $l44 i32) (local $l45 i32) (local $l46 i32) (local $l47 i32) (local $l48 i32) (local $l49 i32) (local $l50 i32) (local $l51 i32) (local $l52 i32) (local $l53 i32) (local $l54 i32) (local $l55 i32) (local $l56 i32) (local $l57 i32) (local $l58 i32) (local $l59 i32) (local $l60 i32) (local $l61 i32) (local $l62 i32) (local $l63 i32) (local $l64 i32) (local $l65 i32) (local $l66 i32) (local $l67 i32) (local $l68 i32) (local $l69 i32) (local $l70 i32) (local $l71 i32) (local $l72 i32) (local $l73 i32) (local $l74 i32) (local $l75 i32) (local $l76 i32) (local $l77 i32) (local $l78 i32) (local $l79 i32) (local $l80 i32) (local $l81 i32) (local $l82 i32) (local $l83 i32) (local $l84 i32) (local $l85 i32) (local $l86 i32)
+    global.get $g0
+    i32.const 96
+    i32.sub
+    local.tee $l8
+    global.set $g0
+    local.get $p0
+
+--- CALL INSTRUCTIONS ---
+
+--- MEMORY OPERATIONS ---
+i32.load offset=8
+i32.load offset=12
+i32.load offset=24
+i32.load offset=16
+i32.load offset=20
+i32.load offset=56 align=1
+i32.load offset=32 align=1
+i32.load offset=24 align=1
+i32.load offset=52 align=1
+i32.load offset=8 align=1
+i32.load align=1
+i32.load offset=44 align=1
+i32.load offset=20 align=1
+i32.load offset=12 align=1
+i32.load offset=36 align=1
+i32.load offset=4 align=1
+i32.load offset=48 align=1
+i32.load offset=16 align=1
+i32.load offset=40 align=1
+i32.load offset=60 align=1
+i32.load offset=28 align=1
+i32.store offset=12
+i32.store offset=16
+i32.store offset=24
+i32.store offset=20
+i32.store offset=28
+i32.store offset=32
+i32.store offset=40
+i32.store offset=36
+i32.store offset=44
+i32.store offset=48
+i32.store offset=56
+i32.store offset=52
+i32.store offset=64
+i32.store offset=60
+i32.store offset=92
+i32.store offset=88
+i32.store offset=8
+i32.store offset=72
+i32.store offset=68
+i32.store offset=80
+i32.store offset=76
+i32.store offset=84
+i32.load
+
+========================================
+FUNCTION INDEX: 11419
+========================================
+XOR: 270
+
+--- FUNCTION HEADER ---
+(func $f10844 (type $t479) (param $p0 i32) (param $p1 i32) (param $p2 f32) (param $p3 f32) (param $p4 f32) (result f32)
+    (local $l5 i32) (local $l6 i32) (local $l7 i32) (local $l8 i32) (local $l9 i32) (local $l10 i32) (local $l11 i32) (local $l12 i32) (local $l13 i32) (local $l14 i32) (local $l15 i32) (local $l16 i32) (local $l17 i32) (local $l18 i32) (local $l19 i32) (local $l20 i32) (local $l21 i32) (local $l22 i32) (local $l23 i32) (local $l24 i32) (local $l25 i32) (local $l26 i32) (local $l27 f32) (local $l28 f32) (local $l29 f32) (local $l30 f32) (local $l31 f32) (local $l32 f32) (local $l33 f32) (local $l34 f32) (local $l35 f32) (local $l36 f32) (local $l37 f32) (local $l38 f32) (local $l39 f32)
+    block $B0
+      block $B1
+        block $B2
+          block $B3
+            block $B4
+              block $B5
+
+--- CALL INSTRUCTIONS ---
+
+--- MEMORY OPERATIONS ---
+i32.load offset=8
+i32.load offset=48
+i32.load offset=52
+
+========================================
+FUNCTION INDEX: 11338
+========================================
+XOR: 184
+
+--- FUNCTION HEADER ---
+(func $f10763 (type $t7) (param $p0 i32) (param $p1 i32) (param $p2 i32) (result i32)
+    (local $l3 i64)
+    local.get $p0
+    local.get $p1
+    local.get $p2
+    select
+    local.tee $p2
+    i64.load align=1
+
+--- CALL INSTRUCTIONS ---
+
+--- MEMORY OPERATIONS ---
+i64.load align=1
+i64.load16_u offset=8 align=1
+i32.load align=1
+i32.load16_u offset=4 align=1
+i64.load32_u offset=8 align=1
+i64.load8_u offset=16
+i64.load offset=8 align=1
+i64.load offset=6 align=1
+i64.load offset=5 align=1
+i64.load offset=7 align=1
+i64.load offset=3 align=1
+i32.load offset=3 align=1
+i32.load8_u offset=4
+i64.load8_u offset=8
+i32.load8_u offset=2
+i32.load16_u align=1
+i64.load offset=11 align=1
+i32.load8_u
+i32.load8_u offset=1
+
+========================================
+FUNCTION INDEX: 2794
+========================================
+XOR: 156
+
+--- FUNCTION HEADER ---
+(func $f2219 (type $t4) (param $p0 i32) (param $p1 i32) (result i32)
+    (local $l2 f32) (local $l3 i32) (local $l4 i32) (local $l5 i32) (local $l6 i32) (local $l7 i32) (local $l8 i32) (local $l9 i32) (local $l10 i64)
+    global.get $g0
+    i32.const 16
+    i32.sub
+    local.tee $l7
+    global.set $g0
+    block $B0
+
+--- CALL INSTRUCTIONS ---
+call $f1903
+call $f2749
+call $f3343
+call $f3410
+call $f357
+call $f382
+call $f4276
+call $f4722
+call $f5962
+call $f6192
+call $f627
+call $f7431
+call $f8693
+call $f8995
+
+--- MEMORY OPERATIONS ---
+i32.load
+i64.load offset=8
+i32.load offset=8
+i32.load offset=4
+i32.load offset=12
+i32.load offset=16
+i32.load offset=20
+i64.load32_u offset=16
+i32.load8_u offset=29
+i32.load offset=32
+i32.load8_u
+i64.load offset=16
+i32.load8_u offset=8
+
+========================================
+FUNCTION INDEX: 11510
+========================================
+XOR: 128
+
+--- FUNCTION HEADER ---
+(func $f10935 (type $t1) (param $p0 i32) (param $p1 i32)
+    (local $l2 i32) (local $l3 i32) (local $l4 i32) (local $l5 i32) (local $l6 i32) (local $l7 i32) (local $l8 i32) (local $l9 i32) (local $l10 i32) (local $l11 i32) (local $l12 i32) (local $l13 i32) (local $l14 i32) (local $l15 i32) (local $l16 i32) (local $l17 i32) (local $l18 i32) (local $l19 i32)
+    global.get $g0
+    i32.const 304
+    i32.sub
+    local.tee $l3
+    global.set $g0
+    local.get $l3
+
+--- CALL INSTRUCTIONS ---
+
+--- MEMORY OPERATIONS ---
+i32.load offset=284
+i32.load offset=280
+i32.load offset=276
+i32.load offset=272
+i32.load offset=292
+i32.load offset=296
+i32.load offset=288
+i32.load offset=300
+i32.load offset=28
+i32.load
+i32.load offset=12
+i32.load offset=8
+i32.load offset=4
+i32.load offset=2099600
+i32.load offset=24
+i32.load offset=20
+i32.load offset=16
+i32.store offset=296
+i32.store offset=284
+i32.store offset=300
+i32.store offset=292
+i32.store offset=280
+i32.store offset=288
+i32.store offset=276
+i32.store offset=272
+i32.store offset=12
+i32.store offset=8
+i32.store
+i32.store offset=4
+i32.store offset=16
+i32.store offset=20
+i32.store offset=24
+i32.store offset=28
+
+========================================
+FUNCTION INDEX: 11514
+========================================
+XOR: 125
+
+--- FUNCTION HEADER ---
+(func $f10939 (type $t1) (param $p0 i32) (param $p1 i32)
+    (local $l2 i32) (local $l3 i32) (local $l4 i32) (local $l5 i32) (local $l6 i32) (local $l7 i32) (local $l8 i32) (local $l9 i32) (local $l10 i32) (local $l11 i32) (local $l12 i32) (local $l13 i32) (local $l14 i32) (local $l15 i32) (local $l16 i32) (local $l17 i32) (local $l18 i32) (local $l19 i32) (local $l20 i32) (local $l21 i32) (local $l22 i32) (local $l23 i32) (local $l24 i32) (local $l25 i32) (local $l26 i32)
+    global.get $g0
+    i32.const 80
+    i32.sub
+    local.tee $l5
+    global.set $g0
+    local.get $l5
+
+--- CALL INSTRUCTIONS ---
+
+--- MEMORY OPERATIONS ---
+i32.load align=1
+i32.store
+i32.load offset=4 align=1
+i32.store offset=4
+i32.load offset=8 align=1
+i32.store offset=8
+i32.load offset=12 align=1
+i32.store offset=12
+i32.load offset=16 align=1
+i32.store offset=16
+i32.load offset=20 align=1
+i32.store offset=20
+i32.load offset=24 align=1
+i32.store offset=24
+i32.load offset=28 align=1
+i32.store offset=28
+i32.load offset=32 align=1
+i32.store offset=32
+i32.load offset=36 align=1
+i32.store offset=36
+i32.load offset=40 align=1
+i32.store offset=40
+i32.load offset=44 align=1
+i32.store offset=44
+i32.load offset=48 align=1
+i32.store offset=48
+i32.load offset=52 align=1
+i32.store offset=52
+i32.load offset=56 align=1
+i32.store offset=56
+i32.load offset=60 align=1
+i32.store offset=60
+i32.load offset=8
+i32.load offset=12
+i32.load offset=20
+i32.load offset=16
+i32.store offset=64
+i32.store offset=76
+i32.store offset=72
+i32.store offset=68
+i32.load
+
+========================================
+FUNCTION INDEX: 11508
+========================================
+XOR: 52
+
+--- FUNCTION HEADER ---
+(func $f10933 (type $t1) (param $p0 i32) (param $p1 i32)
+    (local $l2 i32) (local $l3 i32) (local $l4 i32) (local $l5 i32) (local $l6 i32) (local $l7 i32) (local $l8 i64) (local $l9 i64) (local $l10 i64) (local $l11 i64) (local $l12 i64) (local $l13 i64) (local $l14 i64) (local $l15 i64) (local $l16 i64) (local $l17 i64)
+    global.get $g0
+    i32.const 720
+    i32.sub
+    local.tee $l2
+    global.set $g0
+    i32.const 16
+
+--- CALL INSTRUCTIONS ---
+
+--- MEMORY OPERATIONS ---
+i64.load
+i64.store
+i64.load offset=680
+i64.load offset=672
+i64.load offset=664
+i64.load offset=656
+i64.load offset=696
+i64.load offset=704
+i64.load offset=688
+i64.load offset=712
+i64.load offset=2099856
+i64.store offset=712
+i64.store offset=680
+i64.load offset=8
+i64.store offset=704
+i64.store offset=672
+i64.load offset=16
+i64.store offset=696
+i64.store offset=664
+i64.load offset=24
+i64.store offset=688
+i64.store offset=656
+i64.load offset=32
+i64.load offset=40
+i64.load offset=48
+i64.load offset=56
+i64.store offset=8
+i32.load
