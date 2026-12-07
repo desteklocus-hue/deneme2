@@ -217,3 +217,36 @@ Bu dosya yeniden baştan taranmayacak. Öncelik, büyük gövdeler `$f24404` ve 
 - **Kanıt:** Tam dosyanın GitHub içeriği alındı; boyut, satır, fonksiyon tanımı, çağrı ve SIMD sayıları hesaplandı; sınırdaki eksik gövdeler belirlendi.
 - **Yorum:** `$f24404` ve `$f24450` büyük SIMD/veri işleme adaylarıdır; kesin görevleri henüz bilinmiyor.
 - **Henüz bilinmiyor:** Büyük adayların gerçek işlevleri, çağrı zincirleri ve oyun paketinin hazırlanması/şifrelenmesi/iletilmesiyle ilişkileri.
+
+## Parça 012 — `index_wat_part_012.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_012.wat
+- İnceleme tarihi: 2026-12-07
+- GitHub üzerinden tam dosya içeriği alındı; blob SHA: `739178478218ed35806f07c52b03b585f69d57ca`.
+- Dosya boyutu: 20,971,519 karakter; satır sayısı: 852,854.
+- 433 WASM fonksiyon tanımı bulundu; ilk tanım `$f24604`, son tanım `$f25036`. Tanım aralığı bu parçada kesintisiz.
+- İlk fonksiyon tanımından önceki yaklaşık 110 bin karakter, önceki parçadan devam eden bir fonksiyon gövdesidir. Son fonksiyon `$f25036` dosya sonunda tamamlanmadan kesilir; bu nedenle iki sınırdaki gövdeler bu dosyada tam değildir.
+- Doğrudan `call $...` biçiminde 59,191 çağrı ve 2,042 farklı çağrı hedefi sayıldı; ayrıca 787 `call_indirect` kullanımı bulundu.
+- En sık doğrudan çağrılan hedefler: `$Jf` (10,861), `$f357` (9,538), `$f358` (4,516), `$f361` (4,111), `$f363` (4,078), `$f362` (1,673), `$f367` (1,663), `$f370` (1,657), `$f381` (1,456), `$f374` (1,007). Bu sayılar çağrı sıklığıdır; hedeflerin ağ/kripto rolünü tek başına göstermez.
+- Açık metin taramasında `WebSocket`, `socket`, `encrypt`, `decrypt`, `crypto`, `packet`, `payload`, `send`, `receive`, `crc`, `GodotWebSocket` ve `_godot_js_websocket_send` eşleşmesi bulunmadı. Anonimleştirilmiş WASM sembolleri nedeniyle bu negatif arama sonucu ilgili işlevlerin kesinlikle bulunmadığını kanıtlamaz.
+- `$f24875` (yaklaşık 2,832,401 karakter) bu parçanın en büyük fonksiyon gövdesidir. İçinde 2,064 doğrudan çağrı, 418 `v128` komutu, 50 XOR komutu, 88 `memory.copy` ve 17 `memory.fill` bulunuyor. Gövde 440 ve 6,064 byte gibi büyüklüklerde bellek temizleme/kopyalama işlemleri ile çok sayıda yapı alanı erişimi içeriyor. Büyük veri/bellek işleme rutini olduğu söylenebilir; yalnızca bu bulgularla paket hazırlama, şifreleme veya ağ gönderimi olarak sınıflandırılamaz. Bu parçada doğrudan `call $f24875` referansı bulunmadı; dolaylı tablo kullanımı veya diğer parçalardaki çağıranlar ayrıca araştırılmalı.
+- `$f24876` (22,470 karakter) byte alanları üzerinde `i32.xor`, `i32.and`, `i32.store8`, `memory.copy` ve `i32.rotl 24` kullanıyor. Döngü ve koşullu byte dönüşümleri içeriyor. Bu, byte düzeyinde bir veri dönüştürme/işleme rutini olabileceğini düşündürür; ancak bir şifreleme algoritması olduğunu kanıtlayan blok yapısı, anahtar akışı veya bilinen algoritma imzası bu incelemede belirlenmedi. Bu parçada doğrudan çağrı referansı bulunmadı.
+- `$f24912` (7,290 karakter), iki adet 64 bit alan üzerinde tekrarlanan XOR/kaydırma/çarpma karıştırması yapıyor. Görülen sabitler arasında 18, 31, 21, 11, 65 ve 22 bitlik kaydırmalar ile 21 ve 65 çarpanları var. Bu yapı hash/bit karıştırma adayıdır; standart bir algoritmayla kesin eşleştirme yapılmadı. Bu parçada iki doğrudan çağrı referansı bulundu. Oyun paketleriyle ilişkisi henüz belirlenmedi.
+- `$f24964` (94,134 karakter) 86 SIMD `v128` işlemi, 8 adet `i32.xor`, bir `i32.rotl`, 12 `memory.copy` ve çeşitli kayan nokta (`f64.load`) alan erişimleri içeriyor. Gövdede çok sayıda kayan nokta alanı ve yardımcı çağrı bulunuyor; karma bir nesne/veri işleme rutini olabilir. Bu kesitten ağ veya kripto rolü çıkarılamaz. Bu parçada iki doğrudan çağrı referansı bulundu.
+- `$f25012` çok sayıda kayan nokta/bit alanı dönüşümü ve koşul içeriyor; görünen sabitler ve kayan nokta işlemleri nedeniyle grafiksel/sayısal veri işleme olasılığı var, ancak kesin rolü belirlenmedi.
+- `$f25032` başlangıcında durum bayrakları, atomik erişimler ve önceki parçalarda da görülen yardımcı çağrılar var; tek başına paket veya gönderim işlevi göstermiyor.
+- Dosya genelinde 126 `memory.copy`, 59 `memory.fill`, 3,994 `v128`, 58 `i32.xor`, 49 `i64.xor` ve 2 `i32.rotl` komutu sayıldı. Bu komutların varlığı tek başına kriptografi kanıtı değildir.
+- **Sonuç:** Parça 012'de byte düzeyinde dönüşüm adayı `$f24876` ve 64 bit hash/karıştırma adayı `$f24912` diğerlerinden ayrışıyor. Büyük `$f24875` fonksiyonu bellek/veri işleme açısından önemli bir inceleme adayı. Ancak bu fonksiyonların oyun paketi oluşturma, şifreleme/çözme veya WebSocket gönderim zincirine bağlandığı henüz kanıtlanmadı.
+
+### Parça 012 devam notu
+
+Öncelikli hedefli inceleme sırası:
+1. `$f24876`: byte dönüşümünün girdi/çıktı tamponlarını, döngüdeki XOR/rotasyonun hangi veriye uygulandığını ve çağrı/tablo bağlantılarını belirle.
+2. `$f24912`: hash/karıştırma işleminin girdilerini, çıktısını ve çağıranlarını izle; oyun paketindeki alanlarla bağlantısı gösterilmeden paket checksum/hash'i olarak adlandırma.
+3. `$f24875`: 440/6,064 byte kopyalama-temizleme örüntülerini ve özellikle `$f25361` gibi bu parçada tanımlanmayan çağrı hedeflerini incele; büyük gövdeyi doğrudan ağ işlevi varsayma.
+4. Bu fonksiyonları WASM import/export ve fonksiyon tablosu üzerinden, daha önce tarayıcı tarafında gözlenen WebSocket gönderim köprüsüne kadar veri akışıyla bağla.
+
+- **Kanıt:** Tam dosya alındı; dosya boyutu, satır sayısı, fonksiyon tanımları, çağrı sayıları, ana komut sayımları ve belirtilen aday gövdeler tarandı.
+- **Yorum:** `$f24876` byte düzeyinde dönüşüm; `$f24912` hash/karıştırma; `$f24875` büyük ölçekli bellek/veri işleme adayıdır.
+- **Henüz bilinmiyor:** Bu fonksiyonların gerçek uygulama rolleri, çağrı/tablo ilişkileri ve oyun paketi hazırlama, şifreleme/çözme veya ağ gönderim zincirine katkıları.
+
