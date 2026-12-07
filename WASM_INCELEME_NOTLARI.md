@@ -388,3 +388,35 @@ Bu dosya yeniden baştan taranmayacak. Öncelik, büyük gövdeler `$f24404` ve 
 - **Yorum:** `$f40048` büyük olasılıkla 64-bit non-cryptographic hash/karıştırma işlevi; diğer XOR kullanan adayların rolleri belirsiz.
 - **Henüz bilinmiyor:** `$f40048`'in dolaylı çağrı tablosu ve üst seviye çağıranları; `$f12405` yardımcı çağrısının tam rolü; hash çıktısının hangi veriye uygulandığı ve nerede kullanıldığı; oyun paketini oluşturan, şifreleyen/çözen ve WebSocket'e veren gerçek fonksiyon zinciri.
 - **Sonraki adım:** `$f40048` için önceki parçalardaki tanımları/çağıranları ve fonksiyon tablosu kullanımını incele; hash girdisinin ve sonucunun veri akışını izle. Bunu paralel olarak WASM import/export ve tarayıcı WebSocket köprüsüne giden gerçek tampon akışıyla ilişkilendir. Hash işlevini paket şifreleme olarak etiketleme.
+
+
+
+## Parça 017 — `index_wat_part_017.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_017.wat
+- İnceleme tarihi: 2026-12-07
+- GitHub `main` dalından tam dosya içeriği alındı; blob SHA: `37aa87d35d4f084dda2f0d27df5a4b05f9ff55d7`.
+- Dosya boyutu: 20.971.520 karakter; satır sayısı: 768.307.
+- 4.259 WASM fonksiyon tanımı bulundu. İlk tanım `$f40715` (satır 151), son tanım `$f44973` (satır 768.186). Tanım aralığı bu parçada `$f40715`–`$f44973`.
+- İlk fonksiyon tanımından önce 150 satırlık bir devam bölümü bulunuyor; parça bir önceki fonksiyon gövdesinin devamıyla başlıyor.
+- Doğrudan `call $...` biçiminde 39.945 çağrı satırı ve 4.240 `call_indirect` kullanımı sayıldı.
+- En sık doğrudan çağrılan hedefler: `$Jf` (6.291), `$f368` (3.183), `$f360` (3.054), `$f359` (2.148), `$f357` (1.723), `$f361` (990), `$f379` (970), `$f378` (970), `$f380` (970), `$f375` (872), `$f369` (739), `$f366` (716). Bu sıklıklar ortak runtime/nesne yardımcılarının yoğun kullanımını gösterir; tek başına ağ işlevi kanıtı değildir.
+- Dosya genelinde 178 adet `i32.xor/i64.xor`, 20 adet `i32.rotl/i64.rotl`, 171 `memory.copy` ve 181 `memory.fill` komutu sayıldı. XOR/rotasyon sayıları önceki bazı parçalara göre düşüktür; tek başına kriptografi göstergesi değildir.
+- Açık metin taramasında `WebSocket`, `socket`, `encrypt`, `decrypt`, `crypto`, `packet`, `payload`, `GodotWebSocket` veya `_godot_js_websocket_send` eşleşmesi bulunmadı. Anonim semboller nedeniyle bu negatif arama ağ/şifreleme işlevlerinin bulunmadığını kanıtlamaz.
+
+### Hedefli adaylar: `$f43471` ve `$f43483` — MurmurHash3 benzeri karıştırma adımı
+
+- `$f43471` (satır yaklaşık 475 binler bölgesinde) ve `$f43483` gövdelerinde tekrarlanan 32-bit aritmetik örüntü görüldü: `461845907` (0x1B873593) ile çarpma, XOR, `rotl 13`, ardından 5 ile çarpma ve `430675100` sabitiyle toplama/çıkarma biçiminde güncelleme.
+- Bu sabit/işlem dizisi MurmurHash3 x86 32-bit blok karıştırma adımının `h1` güncellemesiyle güçlü biçimde uyumludur. Gövdelerde ayrıca `-862048943` (0xCC9E2D51) ile ilişkili çarpma ve 15-bit rotasyon bağlamları bulunur; bu da MurmurHash3 ailesi eşleşmesini destekler.
+- `$f43471` yaklaşık 31.145 karakterlik ve `$f43483` yaklaşık 58.988 karakterlik gövdelerdir. Her ikisinde de hash karıştırma dizisi birden fazla yerde tekrar eder; fonksiyonların geri kalanı yoğun nesne/alan erişimleri ve yardımcı çağrılar içerir.
+- En güvenli yorum, bu iki fonksiyonun MurmurHash3 benzeri 32-bit hash/karıştırma işlemini daha büyük bir veri/nesne işleme bağlamında kullandığıdır. Bu bulgu paket checksum'i, şifreleme veya ağ kimlik doğrulaması olduğunu göstermez. Hash girdisinin semantik türü ve sonucun tüketildiği üst seviye işlem belirlenmedi.
+- Bu incelemede `$f43471` veya `$f43483` için doğrudan çağıran bağlantısı kesinleştirilmedi; fonksiyon tablosu/indirect-call ilişkileri ayrıca izlenmeli.
+
+### Parça 017 sonucu ve devam
+
+- **Sonuç:** Parça 017'de en anlamlı kriptografik görünümlü örüntü, `$f43471` ve `$f43483` içindeki MurmurHash3 x86 32-bit karıştırma dizisidir. Bu, önceki parçalarda görülen MurmurHash3 benzeri adaylarla aynı algoritma ailesini destekler; ancak hash'in ağ paketleriyle ilişkisi gösterilmedi.
+- **Paket gönderimi/şifreleme:** Bu parçada oyun paketinin şifrelenmesi, çözülmesi veya WebSocket'e verilmesi yönünde doğrudan kanıt bulunmadı.
+- **Kanıt:** Tam dosya alındı; boyut, satır/fonksiyon sayıları, doğrudan/dolaylı çağrı ve opcode sayımları çıkarıldı; `$f43471` ve `$f43483` gövdelerindeki XOR/rotasyon çevreleri incelendi.
+- **Yorum:** İki fonksiyon MurmurHash3 benzeri hash karıştırma adımını içeriyor. Bu, şifreleme değil hash işlemidir.
+- **Henüz bilinmiyor:** Hash girdilerinin neyi temsil ettiği; hash çıktılarının nerede kullanıldığı; iki fonksiyonun gerçek çağıranları ve dolaylı tablo hedefleri; oyun paketini oluşturan, şifreleyen/çözen ve WebSocket'e veren gerçek fonksiyon zinciri.
+- **Sonraki adım:** `$f43471` ve `$f43483` için çağrı tablosu/indirect-call hedeflerini ve tüm parçalardaki çağıranlarını bul; girdilerinin kaynak alanlarını ve hash sonuçlarının tüketildiği noktaları izle. Önceki MurmurHash3 adaylarıyla aynı alt sistemde olduklarını varsayma. Paralelde WASM import/export ile tarayıcı WebSocket köprüsüne giden tampon veri akışını araştırmaya devam et.
