@@ -320,3 +320,32 @@ Bu dosya yeniden baştan taranmayacak. Öncelik, büyük gövdeler `$f24404` ve 
 - **Yorum:** `$f26232` RIPEMD-160 compression transform ile güçlü biçimde eşleşir. `$f29392` için görev sınıflandırması yapılmadı.
 - **Henüz bilinmiyor:** `$f26232` fonksiyonunun gerçek çağıranları, dolaylı tablo hedefi ve çıktısının hangi üst seviye işlemde kullanıldığı; hash'in ağ paketleriyle ilişkisi; gerçek paket şifreleme/çözme fonksiyonunun yeri.
 - **Sonraki adım:** `$f26232` için fonksiyon tablosu/indirect-call hedefini ve tüm parçalardaki çağıranlarını araştır; hash çıktısının hangi veriye uygulandığını doğrula. Hash işlevini paket şifreleme işlevi olarak etiketleme. Paralelde WASM'nin import/export ve tarayıcı WebSocket köprüsüne giden veri akışını izlemeye devam et.
+
+## Parça 015 — `index_wat_part_015.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_015.wat
+- İnceleme tarihi: 2026-12-07
+- GitHub `main` dalından tam dosya içeriği alındı; blob SHA: `e718d5e6585825a3ce083455f07b16898f0311cf`.
+- Dosya boyutu: 20.971.496 karakter; satır sayısı: 924.489.
+- 3.954 WASM fonksiyon tanımı bulundu. İlk tanım `$f29735` (satır 1.120), son tanım `$f33688` (satır 907.575). Bu parçada tanım numaraları `$f29735`–`$f33688` aralığında kesintisiz.
+- Doğrudan `call $...` biçiminde 20.296 çağrı satırı ve 914 farklı çağrı hedefi sayıldı; ayrıca 842 `call_indirect` kullanımı bulundu.
+- En sık doğrudan çağrılan hedefler: `$Jf` (2.955), `$f359` (2.283), `$f360` (1.513), `$f357` (997), `$f361` (944), `$f358` (659), `$f364` (476), `$f384` (468), `$f382` (361), `$f362` (327). Bu sayılar çağrı sıklığıdır; hedeflerin işlevini veya ağ/kripto rolünü tek başına kanıtlamaz.
+- Dosya genelinde 327 `i32.xor`, 27 `i64.xor`, 178 `memory.copy`, 53 `memory.fill` ve 842 `call_indirect` komutu sayıldı. XOR ve bellek kopyalama kullanımları tek başına şifreleme/paket işleme göstergesi değildir.
+- Açık metin taramasında `WebSocket`, `socket`, `encrypt`, `decrypt`, `crypto`, `packet`, `payload`, `GodotWebSocket`, `_godot_js_websocket_send`, `$a.Af` veya `$f56560` eşleşmesi bulunmadı. Bu parça kesitinde `$f56560` tanımı veya doğrudan çağrısı yoktur. Anonim WASM sembolleri nedeniyle negatif metin araması ağ/kripto işlevlerinin kesinlikle bulunmadığını kanıtlamaz.
+- `$f7421` için bu parçada bir doğrudan çağrı bulundu: çağıran `$f30703` (satır 134.590). Çağrıdan önce dört parametre, `i32.wrap_i64` ile dönüştürülen bir değer ve çıktı tamponu benzeri yerel alanlar aktarılıyor; çağrıdan sonra sonuç alanları başka bir adrese kopyalanıyor. Bu, `$f7421`'in bu kullanım bağlamını gösterir; tek başına oyun paketi gönderimi veya şifreleme kanıtı değildir.
+- `$f30655` (satır 131.160; yaklaşık 8.704 karakter) bir kayıt/öğe tablosundan 44 byte adımlı girdiler okuyor. Byte alanlarından türetilen değerler üzerinde `-862048943`, `461845907`, `-2048144789`, `-1028477387` sabitlerini; XOR, kaydırma, çarpma ve `i32.rotl 13` işlemlerini kullanıyor. Bu sabit ve işlem örüntüsü MurmurHash3 32-bit finalizer/avalanche karıştırmasıyla uyumludur; önceki parçalardaki hash adayı `$f20461` ile aynı aileye işaret eder. Fonksiyon ayrıca tablo kaydı ve durum/alan kontrolleri yapıyor. En güvenli sınıflandırma hash tabanlı değer/kimlik hesaplama veya karşılaştırma adayıdır; bunun paket checksum'i, şifreleme veya ağ doğrulaması olduğu gösterilmedi.
+- `$f29908` (satır 28.079; yaklaşık 83.087 karakter) ve `$f29914` (satır 31.253; yaklaşık 98.671 karakter) sırasıyla 16 ve 14 adet `i32.xor` içeriyor. XOR bağlamlarının önemli kısmı `x ^ (x >> 31)` ardından çıkarma/karşılaştırma biçiminde işaretli tamsayıları işleme örüntüsüdür; rotasyon veya anahtar akışı örüntüsü görülmedi. Bunlar kriptografi adayı olarak sınıflandırılmadı.
+- `$f31140` (satır 357.357; yaklaşık 1.274.771 karakter) çok büyük bir gövde ve 3.247 doğrudan çağrı içeriyor. Çağrılar ağırlıklı olarak ortak runtime/nesne yardımcılarına (`$f358`, `$f360`, `$Jf`, `$f364`, `$f400`, `$f435` vb.) gidiyor; gövdede XOR/rotasyon veya `memory.copy` yoğunluğu yok. Çok sayıda durum/nesne ve yardımcı çağrı içermesi nedeniyle yalnızca boyutundan ağ/paket işlevi sonucu çıkarılmadı.
+- **Sonuç:** Parça 015'te önceki hash incelemeleriyle aynı MurmurHash3 32-bit finalizer sabitlerini kullanan yeni aday `$f30655` tespit edildi. `$f7421`'in `$f30703` içinden çağrıldığı doğrulandı; fakat bu çağrı bağlamı ağ gönderim zincirini kanıtlamıyor. Bu parçada oyun paketinin şifrelenmesi, çözülmesi veya WebSocket'e gönderilmesi kanıtlanmadı.
+
+### Parça 015 devam notu
+
+Öncelikli hedefli inceleme sırası:
+1. `$f30655`: 44 byte kayıt yapısındaki byte alanlarının hangi veriyi temsil ettiğini, hash çıktısının nerede kullanıldığını ve çağıranlarını izle. MurmurHash3 benzerliğini paket checksum'i olarak etiketleme.
+2. `$f30703` → `$f7421`: parametrelerin kaynağını ve sonuç tamponunun sonraki kullanımını incele; yalnızca bu veri akışı gerçek WebSocket köprüsüne bağlanırsa gönderim adayı say.
+3. Önceki parçalardaki `$f20461`, `$f25038` ve `$f26232` hash/digest adaylarıyla karşılaştır; farklı hash rutinlerinin aynı alt sistemde kullanıldığı varsayılmamalı.
+4. WASM import/export ve fonksiyon tablosu ilişkileri üzerinden tarayıcı tarafındaki WebSocket köprüsüne veri akışını aramaya devam et.
+
+- **Kanıt:** Tam dosya alındı; boyut, satır/fonksiyon tanımı, doğrudan/dolaylı çağrı ve temel opcode sayımları hesaplandı; `$f30655`, `$f29908`, `$f29914`, `$f30703` ve `$f31140` hedefli incelendi.
+- **Yorum:** `$f30655` MurmurHash3 32-bit finalizer ile güçlü biçimde uyumlu hash/karıştırma adayıdır.
+- **Henüz bilinmiyor:** `$f30655` hash çıktısının üst seviye amacı; `$f7421` çağrısının gerçek veri türü ve sonraki kullanım zinciri; oyun paketini oluşturan, şifreleyen ve WebSocket'e veren gerçek fonksiyon zinciri.
