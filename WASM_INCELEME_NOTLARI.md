@@ -420,3 +420,50 @@ Bu dosya yeniden baştan taranmayacak. Öncelik, büyük gövdeler `$f24404` ve 
 - **Yorum:** İki fonksiyon MurmurHash3 benzeri hash karıştırma adımını içeriyor. Bu, şifreleme değil hash işlemidir.
 - **Henüz bilinmiyor:** Hash girdilerinin neyi temsil ettiği; hash çıktılarının nerede kullanıldığı; iki fonksiyonun gerçek çağıranları ve dolaylı tablo hedefleri; oyun paketini oluşturan, şifreleyen/çözen ve WebSocket'e veren gerçek fonksiyon zinciri.
 - **Sonraki adım:** `$f43471` ve `$f43483` için çağrı tablosu/indirect-call hedeflerini ve tüm parçalardaki çağıranlarını bul; girdilerinin kaynak alanlarını ve hash sonuçlarının tüketildiği noktaları izle. Önceki MurmurHash3 adaylarıyla aynı alt sistemde olduklarını varsayma. Paralelde WASM import/export ile tarayıcı WebSocket köprüsüne giden tampon veri akışını araştırmaya devam et.
+
+
+## Parça 018 — `index_wat_part_018.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_018.wat
+- İnceleme tarihi: 2026-12-07
+- GitHub `main` dalından tam dosya içeriği alındı; blob SHA: `c7b83339d21bcdab8228c45530ca6a04f29e5133`.
+- Dosya boyutu: 20.971.498 karakter; satır sayısı: 796.823.
+- 6.255 WASM fonksiyon tanımı bulundu. İlk tanım `$f44974` (satır 61), son tanım `$f51228` (satır 793.395). İlk fonksiyon tanımından önce 60 satırlık bir devam bölümü bulunuyor.
+- Doğrudan `call $...` biçiminde 40.108 çağrı ve 4.326 `call_indirect` kullanımı sayıldı.
+- En sık doğrudan çağrılan hedefler: `$Jf` (5.408), `$f365` (2.461), `$f359` (1.905), `$f357` (1.808), `$f372` (1.724), `$f360` (1.685), `$f366` (1.358), `$f369` (1.198), `$f364` (1.069), `$f358` (1.023), `$f362` (664), `$f368` (587). Bu sıklıklar ortak runtime/nesne yardımcılarının yoğun kullanımını gösterir; tek başına ağ işlevi kanıtı değildir.
+- Dosya genelinde 185 adet `i32.xor/i64.xor`, 10 adet `i32.rotl/i64.rotl`, 120 `memory.copy` ve 164 `memory.fill` komutu sayıldı. Rotasyon sayısının düşük olması, tek başına kriptografik bir alt sistem bulunduğu anlamına gelmez.
+- Açık metin taramasında `WebSocket`, `socket`, `encrypt`, `decrypt`, `crypto`, `packet`, `payload`, `GodotWebSocket` veya `_godot_js_websocket_send` eşleşmesi bulunmadı. Anonim semboller nedeniyle bu negatif arama ağ/şifreleme işlevlerinin bulunmadığını kanıtlamaz.
+
+### Yeni aday: `$f49144` — MurmurHash3 x86 32-bit fmix32
+
+- `$f49144` fonksiyonu satır 462.358'de başlıyor; 8.158 satırlık bir gövdeye sahip. Gövdesinde aşağıdaki 32-bit avalanche/finalizer dizisi bulundu:
+  - `h ^ (h >> 16)`
+  - `* -2048144789` (unsigned hex: `0x85EBCA6B`)
+  - `h ^ (h >> 13)`
+  - `* -1028477387` (unsigned hex: `0xC2B2AE35`)
+  - `h ^ (h >> 16)`
+- Sabitler ve kaydırma sırası MurmurHash3 x86 32-bit `fmix` finalizer'ıyla birebir örtüşür. Bu nedenle bu kod parçası yalnızca genel bir benzerlik değil, **MurmurHash3 fmix32 adımının güçlü/birebir algoritmik eşleşmesidir**.
+- Ancak fonksiyonun tamamı çok daha büyük bir nesne/iş mantığı gövdesidir. Bu dizinin hangi girdiye uygulandığı ve sonucun nerede tüketildiği henüz çıkarılmadı. Dolayısıyla `$f49144` fonksiyonunun tamamını “hash fonksiyonu” diye sınıflandırmak veya bu hash'in ağ paketlerine ait olduğunu söylemek doğru değildir.
+- Bu parçada `$f49144` adına doğrudan `call $f49144` çağrısı bulunmadı. Dolaylı çağrı tablosu kullanımı ve başka WAT parçalarındaki çağıranlar henüz araştırılmadı.
+
+### Ek 64-bit karıştırma adayları: `$f45809` ve `$f45810`
+
+- `$f45809` (satır 112.264; 2.380 satır) ve `$f45810` (satır 114.644; 1.939 satır) gövdelerinde 64-bit XOR, kaydırma ve çarpma işlemlerinden oluşan tekrarlanan bir karıştırma dizisi görüldü.
+- Görünen dizide `x ^ (x << 18)` benzeri başlangıç işlemini, sağa kaydırma ile XOR ve `21` / `65` sabitleriyle çarpma adımları izliyor; son aşamalarda 31, 11 ve 22 bitlik sağa kaydırmalar kullanılıyor. `$f45810` içinde ayrıca MurmurHash3 fmix32 ile aynı `0x85EBCA6B` ve `0xC2B2AE35` sabitlerini kullanan 32-bit bir karıştırma alt dizisi de var.
+- Bu yapı hash/avalanche veya kimlik/anahtar türetme amaçlı karıştırma olasılığını düşündürür; fakat yalnızca bu kesitlerden standart bir algoritma adı, kriptografik güvenlik veya ağ protokolü görevi atanamaz. Fonksiyon imzaları ve çevrelerindeki nesne/alan erişimleri veri akışının ayrıca izlenmesini gerektiriyor.
+- Bu iki fonksiyon için de bu dosya içinde doğrudan çağrı bulunmadı. Bu durum dolaylı çağrı veya başka parçalardan çağrı olasılığını dışlamaz.
+
+### Diğer dikkat çeken fonksiyonlar
+
+- `$f49749` (satır 534.040; 3.879 satır) çok sayıda XOR içeriyor; ancak işlemlerin önemli bölümü bayrak/koşul birleştirme ve kontrol akışı mantığında görünüyor. Mevcut kanıtla kriptografik veya hash fonksiyonu olarak sınıflandırılmadı.
+- `$f49135` (satır 447.831; 3.330 satır) içindeki XOR kullanımları çoğunlukla durum alanındaki bit bayraklarını değiştirme biçiminde. Bu da XOR sayısının tek başına şifreleme kanıtı olmadığını gösteren bir örnek.
+- `$f48700` içindeki XOR örüntüleri 64-bit alanların maske/kontrol karşılaştırmalarında kullanılıyor; paket şifreleme kanıtı elde edilmedi.
+
+### Parça 018 sonucu ve devam
+
+- **Sonuç:** Parça 018, MurmurHash3 x86 32-bit `fmix32` adımının WASM içinde bulunduğuna dair güçlü ve algoritmik olarak birebir bir kanıt sağlıyor (`$f49144`; ayrıca `$f45810` içinde aynı sabitlerle bir alt dizi). Önceki parçalardaki MurmurHash3 benzeri karıştırma adaylarıyla birlikte değerlendirilmeli; fakat fonksiyonlar arası veri akışı kanıtlanmadan aynı hash uygulamasının parçası oldukları varsayılmamalı.
+- **Paket gönderimi/şifreleme:** Bu parçada oyun paketinin şifrelenmesi, çözülmesi veya WebSocket'e verilmesi yönünde doğrudan kanıt bulunmadı. Hash/finalizer kodu şifreleme değildir.
+- **Kanıt:** Tam dosya alındı; boyut, satır/fonksiyon sayıları, doğrudan/dolaylı çağrı ve seçili opcode sayımları çıkarıldı; `$f49144`, `$f45809`, `$f45810`, `$f49749` ve `$f49135` gövdelerindeki karıştırma/XOR çevreleri hedefli incelendi.
+- **Yorum:** `$f49144` içinde MurmurHash3 fmix32 finalizer'ı bulunuyor. 64-bit diziler ayrı hash/karıştırma adayları olarak tutulmalı; henüz standart algoritma veya ağ görevi olarak etiketlenmemeli.
+- **Henüz bilinmiyor:** Hash girdilerinin semantik türü; girdinin ağ paketinden gelip gelmediği; hash çıktısının nerede kullanıldığı; aday fonksiyonların dolaylı çağrı tablosu hedefleri ve gerçek çağıranları; oyun paketini oluşturan, şifreleyen/çözen ve WebSocket'e veren gerçek fonksiyon zinciri.
+- **Sonraki adım:** `$f49144` ve `$f45809/$f45810` için tüm WAT parçalarında çağıranları ve dolaylı tablo referanslarını ara; finalizer'a giren değerin kaynağını ve çıkan değerin tüketildiği noktayı izle. Özellikle hash girdisinin ağ tamponu, paket uzunluğu/opcode veya oyun nesnesi alanı olup olmadığını kanıtla. Hash işlevlerini paket şifreleme olarak etiketleme; WASM import/export ve WebSocket köprüsüne giden tampon akışını paralel izlemeye devam et.
