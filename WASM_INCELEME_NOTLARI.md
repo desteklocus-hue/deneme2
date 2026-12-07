@@ -168,3 +168,26 @@ Bu dosya tekrar baştan taranmayacak. Öncelikli hedefli inceleme adayları `$f2
 - **Kanıt:** Tam dosya içeriği, satır sayısı, fonksiyon tanımları, çağrı sayıları ve yukarıda belirtilen fonksiyon gövdeleri tarandı.
 - **Yorum:** `$f20461` MurmurHash3 ailesiyle uyumlu hash/karıştırma adayıdır.
 - **Henüz bilinmiyor:** SIMD ağırlıklı adayların kesin görevleri ve bu fonksiyonların diğer parçalardaki çağrı/tablo ilişkileri; oyun paketi veya ağ gönderim zincirine katkıları.
+
+## Parça 010 — `index_wat_part_010.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_010.wat
+- İnceleme tarihi: 2026-12-07
+- Bu aşamadaki inceleme dosyanın tamamına değil, GitHub üzerinden alınan ilk bölümlere dayanıyor (1–1.250 satır aralığından parçalı okumalar). Bu nedenle aşağıdaki notlar **kısmi gövde incelemesi** olarak değerlendirilmelidir; dosyanın toplam satır/fonksiyon sayısı veya tam kapsamlı tarama sonucu değildir.
+- İlk bölümdeki fonksiyon gövdesi, devam eden parçada kapanıp ardından `$f21271` başladığı için `$f21270` olarak eşleştirildi. Başlangıçtaki fonksiyon başlığı bu alıntıda doğrudan doğrulanamadığından bu eşleştirme kesin değil.
+- `$f21270` olarak eşleştirilen gövdede nesne alanlarına 332, 336, 348 ve 356 byte ofsetlerinden erişimler, giriş/pointer kontrolleri ve 12 byte adımlı kayıt taraması (`i32.const 12`, `i32.mul`) görülüyor. Birden fazla yardımcı fonksiyon çağrısı ve atomik işlemler de mevcut. Bu bulgular kayıt/nesne yönetimiyle uyumlu olabilir; gerçek veri türü ve işlevi henüz belirlenmedi.
+- `$f21271`, `$f396` çağrısında `p0 + 316` adresini ve `p1` parametresini kullanıyor. Devamında pointer üzerinden erişim, `$f360` çağrısı ve 24 byte ofsetli adres üzerinde `i64.atomic.rmw.sub` işlemi var; koşullu olarak `$Jf` de çağrılıyor. Bu, referans/nesne yaşam döngüsü veya bırakma işlemiyle uyumlu bir örüntü; kesin anlamı bilinmiyor.
+- `$f21272`, `$f362` üzerinden 48 byte ayırıyor; alanları ve atomik/başlangıç değerlerini kurup girişten gelen bazı değerleri kopyalıyor, ardından `$f531` ve `$f565` çağrılarını yapıyor. Gözlenen davranış 48 byte'lık bir nesne/kayıt oluşturma ve başlatma rutinine benziyor; türü ve kullanım amacı doğrulanmadı.
+- `$f21273`, `f64.const 3.14159`, kayan nokta işlemleri, `$f853` / `$f900` çağrıları ve SIMD vektör işlemleri içeriyor; sinüs/kosinüs benzeri sayısal değerler hesaplayıp dizi/alanlara yazıyor. Matematiksel dönüşüm rutini olması olasıdır. Görünen kod, ağ veya paket işlevi olduğunu göstermiyor.
+- `$f21274`, `p0 + 316` üzerinden nesne doğrulaması yapıyor; `$f647` (47 sabitiyle), `$f9861`, `$f2329`, `$f372`, `$f5571`, `$f437` ve dolaylı tablo çağrısı içeriyor. Hata dallarında `$f364` çağrıları 1304, 1305 ve 1306 değerleriyle yapılıyor. İşlevsel anlamı bu kesitten belirlenemedi.
+- `$f21275`, çok sayıda alanı sıfırlayıp/sabitlerle başlatarak bir nesne durumu kuruyor; 268 ofsetinde 39 byte temizleme, 180 ofsetinde byte değerini 1 yapma ve `$f362` ile 264 byte ayırma görülüyor. Ardından `$f465`, dolaylı tablo çağrıları, `$f402` ve `$f365` kullanılıyor. Yapı bir kurucu/nesne başlatma rutinine benziyor; sınıf/tür ve görev henüz bilinmiyor.
+- Bu kısmi incelemede paket/opcode ayrıştırma, şifreleme/çözme veya WebSocket gönderim işlevi olduğunu kanıtlayan bir bulgu elde edilmedi. Bellek ofsetleri, atomikler, SIMD ve dolaylı çağrılar tek başına ağ/kripto işlevi göstermez.
+- **Sonuç:** Parça 010'un incelenen ilk kesiti ağırlıklı olarak nesne/kayıt yönetimi, başlatma ve sayısal işlem örüntüleri gösteriyor. Oyun paketi hazırlama, şifreleme/çözme veya WebSocket gönderim zinciri bu kesitte kanıtlanmadı.
+
+### Parça 010 devam notu
+
+Bu not, dosyanın tamamının incelendiği anlamına gelmez. Devamında dosyanın geri kalanından hedefli bölümler okunmalı; özellikle `$f21270`–`$f21275` için çağıranlar, çağrı hedefleri ve dolaylı fonksiyon tablosu bağlantıları araştırılmalı. Ağ/paket rolü ancak bu bağlantılar veya doğrudan veri akışı kanıtıyla kurulmalı.
+
+- **Kanıt:** Yukarıda belirtilen ilk 1.250 satır içindeki parçalı alıntılarda alan ofsetleri, 12 byte kayıt adımı, bellek ayırma/başlatma örüntüleri, atomik/SIMD işlemleri ve belirtilen yardımcı çağrılar gözlendi.
+- **Yorum:** `$f21272` ve `$f21275` nesne oluşturma/başlatma; `$f21273` sayısal/trigonometrik hesaplama; `$f21271` referans/yaşam döngüsü yönetimiyle uyumlu görünüyor. Bunlar örüntü temelli yorumlardır, kesin sembol anlamları değildir.
+- **Henüz bilinmiyor:** Dosyanın geri kalanındaki işlevler, bu fonksiyonların gerçek tür/amaçları ve herhangi birinin oyun paketi, şifreleme/çözme veya ağ gönderim zincirine bağlanıp bağlanmadığı.
