@@ -500,3 +500,37 @@ Bu dosya yeniden baştan taranmayacak. Öncelik, büyük gövdeler `$f24404` ve 
 - **Yorum:** `$f56560` host-call/sonuç işleme sarmalayıcısı adayıdır; doğrudan şifreleme veya socket-send fonksiyonu olduğu kanıtlanmamıştır. Bu nedenle önceki parçalardaki `$f56560` atfı artık gövde kanıtıyla güncellenmeli, fakat görev etiketi kesinleştirilmemelidir.
 - **Henüz bilinmiyor:** `$a.Af` importunun gerçek JS/Godot hedefi; 458/459 sabitlerinin anlamı; `$f56560` fonksiyonunun dolaylı tablo hedefleri ve diğer parçalardaki çağıranları; bu çağrıya giren verinin oyun paketi olup olmadığı.
 - **Sonraki adım:** `$a.Af` importunun tanımını/import tablosundaki eşlemesini bul; 458 ve 459 metod/seçici değerlerini çöz; `$f56560` için tüm WAT parçalarında doğrudan ve dolaylı çağıranları ara. Ardından bu yolun `Platform.socket_send()` / `obj.send()` hattına veri taşıyıp taşımadığını doğrula. Paket şifrelemesi bulunduğu sonucuna varmak için şifreleme öncesi/sonrası tampon veri akışı ve algoritmik kanıt beklenmeli.
+
+
+## Parça 020 — `index_wat_part_020.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_020.wat
+- İnceleme tarihi: 2026-12-07
+- GitHub `main` dalından tam içerik alındı; blob SHA: `64ce754a610580bd8f0f88dcf33f3591b51fcc08`.
+- Dosya boyutu: 20.971.499 karakter; satır sayısı: 685.535.
+- 8.557 WASM fonksiyon tanımı bulundu. İlk tanım `$f60422`, son tanım `$f68978`; tanım kimlikleri bu aralıkta kesintisizdir. Dosya başında önceki fonksiyonun son 3 satırı, sonunda ise `$f68978` gövdesinin devamı/kesilmiş bölümü bulunuyor; son fonksiyonun tam gövdesi bu parçadan çıkarılamaz.
+- Doğrudan `call $...` biçiminde 35.997 çağrı ve 2.960 farklı doğrudan çağrı hedefi; ayrıca 3.572 `call_indirect` kullanımı sayıldı.
+- Dosya genelinde 322 adet `i32.xor/i64.xor`, 9 adet `i32.rotl/i64.rotl`, 186 `memory.copy` ve 1.611 `memory.fill` komutu bulundu. XOR işlemi 174 fonksiyon gövdesinde, rotate-left işlemi yalnızca 2 gövdede yer alıyor; ikisinin kesişimi `$f68535` ve `$f68978`. Komut sayıları tek başına kriptografi veya paket şifreleme kanıtı değildir.
+- Açık metin taramasında `WebSocket`, `socket`, `encrypt`, `decrypt`, `crypto`, `packet`, `payload`, `GodotWebSocket`, `_godot_js_websocket_send` veya `Platform.socket_send` eşleşmesi bulunmadı. Sembollerin anonim/optimize olması nedeniyle bu negatif tarama ilgili işlevlerin bulunmadığını kanıtlamaz.
+- `$f56560` bu parçada tanımlı değil ve doğrudan `call $f56560` referansı da yok. Bu nedenle Parça 019'da bulunan host-call sarmalayıcısına bu bölümden yeni bir çağıran bağlantısı kurulamadı.
+
+### Yeni algoritmik bulgu: `$f68535` — MurmurHash3 x86 32-bit karıştırma/finalizer örüntüsü
+
+- `$f68535` satır aralığı itibarıyla yaklaşık 919 satırlık bir gövdeye ve bir `i32` ile beş `i64` parametreye sahip.
+- Gövdede MurmurHash3 x86 32-bit ile uyumlu blok karıştırma dizisi tekrarlanıyor: `0x1B873593` (1.848.143.763 unsigned; WAT sabiti 461845907), XOR, 13-bit sola döndürme, 5 ile çarpma ve `0xE6546B64` karşılığı olan `-430675100` ekleme işlemi (WAT'ta `430675100` çıkarma biçiminde).
+- Aynı gövdede MurmurHash3 x86 32-bit `fmix32` finalizer'ının ayırt edici sabitleri de bulunuyor: `-2048144789` (0x85EBCA6B) ve `-1028477387` (0xC2B2AE35); bunlar 16, 13 ve 16 bit sağa kaydırma/XOR adımlarıyla kullanılıyor.
+- Bu sabit ve işlem sırası, fonksiyon içinde MurmurHash3 x86 32-bit hash karıştırma/finalizer kodu bulunduğuna dair güçlü algoritmik kanıttır. Ancak fonksiyonun bütününün yalnızca hash işi yaptığı, hash girdilerinin ağ paketi olduğu veya sonucun paket doğrulama/şifreleme için kullanıldığı gösterilmiş değildir.
+- Bu parça içinde `call $f68535` doğrudan çağrısı bulunmadı. Dolaylı çağrı tablosu ve diğer parçalardaki çağıranlar henüz araştırılmadı. Beş `i64` parametrenin semantik anlamı da henüz çözülmedi.
+
+### Diğer XOR/rotasyon örüntüsü: `$f68978`
+
+- `$f68978` parça sonunda başlıyor ve yaklaşık 2,44 milyon karakterlik görünen gövdesi dosya sınırında kesiliyor. İçinde çok sayıda XOR kontrol/bit işlemi ve bir adet `i64.rotl 32` kullanımı görüldü.
+- Gövdenin büyüklüğü ve kesilmiş olması nedeniyle bu fonksiyonun tamamı incelenmiş sayılmaz. Görülen tek 64-bit rotasyon ve XOR'lar, mevcut kesitte bir şifreleme algoritması tanımlamak için yeterli değildir. Şimdilik genel durum/bit alanı işleme adayı olarak açık bırakılmalı; kesin rol atanmamalıdır.
+
+### Parça 020 sonucu ve devam
+
+- **Kanıt:** Tam dosya alındı; boyut, satır/fonksiyon sayıları, çağrı ve opcode sayımları çıkarıldı. `$f68535` gövdesinde MurmurHash3 x86 32-bit blok karıştırma ve `fmix32` sabit/işlem dizileri görüldü. `$f56560` tanımı veya doğrudan çağrısı bu parçada yok.
+- **Yorum:** `$f68535`, MurmurHash3 x86 32-bit hash işlemini içeren güçlü bir adaydır. Önceki parçalarda raporlanan MurmurHash3 benzeri fonksiyonlarla aynı algoritma ailesini kullanması, aynı üst seviye veri akışında olduklarını tek başına kanıtlamaz. Hash işlemi şifreleme değildir.
+- **Paket gönderimi/şifreleme:** Bu parçada oyun paketinin şifrelendiği/çözüldüğü veya WebSocket'e verildiği yönünde doğrudan kanıt bulunmadı. Paket gönderimi ve şifreleme zinciri hâlâ fonksiyonlar arası veri akışıyla kanıtlanmayı bekliyor.
+- **Henüz bilinmiyor:** `$f68535` fonksiyonunun gerçek çağıranları ve dolaylı tablo hedefleri; hash'e giren beş `i64` değerin kaynağı; hash çıktısının tüketildiği yer; önceki MurmurHash3 adaylarıyla aynı uygulama bağlamında olup olmadığı; `$f68978` fonksiyonunun tam görevi.
+- **Sonraki adım:** `$f68535` için tüm WAT parçalarında doğrudan/dolaylı çağıranları ve fonksiyon tablosu hedeflerini bul; beş `i64` girdinin kaynak alanlarını ve hash çıktısının tüketildiği noktayı izle. Ağ tamponu, paket uzunluğu/opcode veya oyun nesnesi alanı ile bağlantısı kanıtlanmadan hash'i paket checksum'i ya da güvenlik mekanizması olarak etiketleme. `$f68978` için sonraki WAT parçası mevcut olduğunda gövde devamını tamamla. Paralelde WASM import/export ile tarayıcı WebSocket köprüsüne giden tampon akışını araştırmaya devam et.
