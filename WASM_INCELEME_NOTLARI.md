@@ -517,7 +517,7 @@ Bu dosya yeniden baştan taranmayacak. Öncelik, büyük gövdeler `$f24404` ve 
 ### Yeni algoritmik bulgu: `$f68535` — MurmurHash3 x86 32-bit karıştırma/finalizer örüntüsü
 
 - `$f68535` satır aralığı itibarıyla yaklaşık 919 satırlık bir gövdeye ve bir `i32` ile beş `i64` parametreye sahip.
-- Gövdede MurmurHash3 x86 32-bit ile uyumlu blok karıştırma dizisi tekrarlanıyor: `0x1B873593` (1.848.143.763 unsigned; WAT sabiti 461845907), XOR, 13-bit sola döndürme, 5 ile çarpma ve `0xE6546B64` karşılığı olan `-430675100` ekleme işlemi (WAT'ta `430675100` çıkarma biçiminde).
+- Gövdede MurmurHash3 x86 32-bit ile uyumlu blok karıştırma dizisi tekrarlanıyor: `0x1B873593` (461.845.907 unsigned; WAT sabiti 461845907), XOR, 13-bit sola döndürme, 5 ile çarpma ve `0xE6546B64` karşılığı olan `-430675100` ekleme işlemi (WAT'ta `430675100` çıkarma biçiminde).
 - Aynı gövdede MurmurHash3 x86 32-bit `fmix32` finalizer'ının ayırt edici sabitleri de bulunuyor: `-2048144789` (0x85EBCA6B) ve `-1028477387` (0xC2B2AE35); bunlar 16, 13 ve 16 bit sağa kaydırma/XOR adımlarıyla kullanılıyor.
 - Bu sabit ve işlem sırası, fonksiyon içinde MurmurHash3 x86 32-bit hash karıştırma/finalizer kodu bulunduğuna dair güçlü algoritmik kanıttır. Ancak fonksiyonun bütününün yalnızca hash işi yaptığı, hash girdilerinin ağ paketi olduğu veya sonucun paket doğrulama/şifreleme için kullanıldığı gösterilmiş değildir.
 - Bu parça içinde `call $f68535` doğrudan çağrısı bulunmadı. Dolaylı çağrı tablosu ve diğer parçalardaki çağıranlar henüz araştırılmadı. Beş `i64` parametrenin semantik anlamı da henüz çözülmedi.
