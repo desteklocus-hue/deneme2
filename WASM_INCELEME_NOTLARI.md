@@ -534,3 +534,41 @@ Bu dosya yeniden baştan taranmayacak. Öncelik, büyük gövdeler `$f24404` ve 
 - **Paket gönderimi/şifreleme:** Bu parçada oyun paketinin şifrelendiği/çözüldüğü veya WebSocket'e verildiği yönünde doğrudan kanıt bulunmadı. Paket gönderimi ve şifreleme zinciri hâlâ fonksiyonlar arası veri akışıyla kanıtlanmayı bekliyor.
 - **Henüz bilinmiyor:** `$f68535` fonksiyonunun gerçek çağıranları ve dolaylı tablo hedefleri; hash'e giren beş `i64` değerin kaynağı; hash çıktısının tüketildiği yer; önceki MurmurHash3 adaylarıyla aynı uygulama bağlamında olup olmadığı; `$f68978` fonksiyonunun tam görevi.
 - **Sonraki adım:** `$f68535` için tüm WAT parçalarında doğrudan/dolaylı çağıranları ve fonksiyon tablosu hedeflerini bul; beş `i64` girdinin kaynak alanlarını ve hash çıktısının tüketildiği noktayı izle. Ağ tamponu, paket uzunluğu/opcode veya oyun nesnesi alanı ile bağlantısı kanıtlanmadan hash'i paket checksum'i ya da güvenlik mekanizması olarak etiketleme. `$f68978` için sonraki WAT parçası mevcut olduğunda gövde devamını tamamla. Paralelde WASM import/export ile tarayıcı WebSocket köprüsüne giden tampon akışını araştırmaya devam et.
+
+
+## Parça 021 — `index_wat_part_021.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_021.wat
+- İnceleme tarihi: 2026-12-07
+- GitHub `main` dalından tam içerik alındı; blob SHA: `c1ebf4802a0d2e724e2f0ac5bba0e3adc7beaf86`.
+- Dosya boyutu: 20.360.075 karakter; satır sayısı: 735.613.
+- İlk 16.985 satır önceki fonksiyon gövdesinin devamı. İlk yeni fonksiyon tanımı satır 16.986'da `$f68979`; son sayısal fonksiyon `$f73837` (satır 728.924). Ardından `$If` adlı 6.582 satırlık büyük fonksiyon gövdesi geliyor. Toplam 4.860 fonksiyon tanımı: 4.859 adet `$fN` fonksiyonu ve `$If`.
+- Doğrudan `call $...` biçiminde 32.015 çağrı ve 2.352 farklı çağrı hedefi; ayrıca 3.074 `call_indirect` kullanımı sayıldı.
+- En sık doğrudan çağrılan hedefler: `$Jf` (4.820), `$f358` (2.317), `$f360` (2.020), `$f359` (1.355), `$f357` (1.291), `$f364` (1.157), `$f375` (1.015), `$f373` (812), `$f366` (710), `$f361` (644). Sıklıklar tek başına fonksiyonların ağ veya paket görevi olduğunu kanıtlamaz.
+- Opcode sayımları: 418 `i32.xor`, 92 `i64.xor`, 18 `v128.xor`; 16 `i32.rotl` ve 21 `i32.rotr`; 231 `memory.copy` ve 290 `memory.fill`. XOR/rotasyon işlemlerinin bulunması tek başına şifreleme kanıtı değildir.
+- Açık metin taramasında `WebSocket`, `socket`, `send`, `receive`, `encrypt`, `decrypt`, `AES`, `ChaCha`, `CRC`, `opcode`, `packet` veya `payload` adlandırmaları bulunmadı. Bu negatif tarama, optimize edilmiş/anonim fonksiyonlarda ağ veya kripto kodu bulunmadığını kanıtlamaz.
+- `$f56560` bu parçada tanımlı değil; `call $f56560` doğrudan referansı da yok. Dolayısıyla Parça 019'da bulunan `$a.Af` host-call sarmalayıcısına bu parçadan yeni bir doğrudan çağıran bağlantısı kurulmadı.
+
+### Yeni algoritmik bulgu: `$f69301` — PCG32 sözde-rastgele sayı üretimi
+
+- `$f69301` satır 108.972'de başlıyor; 27 satırlık, parametresiz ve `i32` döndüren bir fonksiyon.
+- Durum değerini bellek adresi `4810000` üzerinden okuyor; `6364136223846793005` sabitiyle çarpıp `4810008` adresindeki artış değerinin tek sayıya yuvarlanmış biçimini ekleyerek yeni durumu yazıyor.
+- Çıktı aşamasında eski durum üzerinde `(state >> 45) XOR (state >> 27)` işlemi yapılıyor; sonuç 32 bite indirgeniyor ve eski durumun `state >> 59` üst bitlerinden türetilen miktarla `i32.rotr` uygulanıyor.
+- Bu işlem dizisi PCG32'nin standart XSH-RR çıktı dönüşümü ve LCG durum güncellemesiyle algoritmik olarak eşleşir. Bu nedenle fonksiyon **PCG32 PRNG adayı değil, PCG32 üretim adımıyla güçlü/birebir eşleşme** olarak kaydedilebilir.
+- Bu, sözde-rastgele sayı üretimidir; kriptografik güvenli rastgelelik veya oyun ağı/paket şifrelemesi olduğu anlamına gelmez. Fonksiyonun çağıranları ve üretilen sayının oyun mantığında nerede kullanıldığı henüz belirlenmedi.
+
+### Diğer karıştırma / veri dönüşümü adayları
+
+- `$f72738` (satır 502.576–506.414; yaklaşık 170.690 karakter) büyük bir nesne/iş mantığı gövdesidir. İçinde bir 64-bit değer üzerinde `x XOR (x << 18)` benzeri başlangıç, ardından sağa kaydırma/XOR ve `21` / `65` sabitleriyle çarpma, son olarak 31, 11 ve 22 bitlik kaydırma/XOR adımlarından oluşan bir karıştırma dizisi bulundu (satır 506.127–506.155). Bu örüntü önceki parçalarda kaydedilen 64-bit karıştırma adaylarıyla benzerlik gösterir. Ancak fonksiyonun tamamı hash fonksiyonu olarak sınıflandırılamaz; girdinin semantik türü ve sonucun kullanıldığı yer bilinmiyor. Paket checksum'i veya şifreleme olarak etiketlemek için kanıt yok.
+- `$f73179` (satır 557.321–557.555; 235 satır), `$f26185` çağrısından sonra 16-byte adımlı kayıtlar üzerinde 4×4 adet 32-bit sözcük işliyor. Gövdede `0x00FF00FF` maskesi, 8/16/24 bit döndürmeler, byte-lane ayırma/birleştirme ve XOR işlemleri bulunuyor. Bu, blok/kelime düzeyinde bir bit-byte dönüşümüdür; mevcut kanıt belirli bir standart şifreleme veya hash algoritmasını doğrulamıyor. Ağ paketiyle bağlantısı da gösterilmedi.
+- `$f73191` (satır 558.050–558.206) benzer `0x00FF00FF` maskeleri ve 8/24-bit döndürmeler içeriyor; yalnızca bir XOR görülüyor ve `$f3538` çağrısı yapıyor. Tek başına kripto/hash işlevi olarak sınıflandırılmadı.
+- `$f69301` dışındaki XOR+rotasyon kesişimlerinde `$f72973` (145 satır) ve `$f73191` gibi küçük yardımcılar da var; mevcut gövdeler standart şifreleme algoritması veya ağ paket akışı kanıtı sunmuyor.
+- `$If` fonksiyonu 6.582 satır ve yaklaşık 794.397 karakter. Çok sayıda `$a.*` host-call sembolü ve `$f*` çağrısı içeriyor; ayrıca dosyanın sonunda 24 export ve `$f67452` start fonksiyonu bildiriliyor. Bu parçada import tanımı yer almıyor. `$If` fonksiyonunun üst seviye rolü ve host-call'ların hangi JS/Godot işlevlerine karşılık geldiği ayrıca eşlenmeli.
+
+### Parça 021 sonucu ve devam
+
+- **Kanıt:** Tam dosya alındı; satır/fonksiyon/çağrı/opcode sayımları yapıldı. `$f69301` içindeki LCG sabiti, state update ve XSH-RR çıktı dönüşümü PCG32 ile eşleşiyor. `$f72738` içinde 64-bit karıştırma alt dizisi; `$f73179` içinde 4×4 kelime üzerinde bit-byte dönüşümü gözlendi.
+- **Yorum:** `$f69301` PCG32 sözde-rastgele sayı üretimidir. `$f72738` 64-bit hash/avalanche benzeri karıştırma adayı; `$f73179` ise blok/kelime veri dönüşümü adayı olarak tutulmalı. Son iki adayın kesin algoritması ve semantik görevi henüz kanıtlanmadı.
+- **Paket gönderimi/şifreleme:** Bu parçada oyun paketinin şifrelendiği/çözüldüğü veya WebSocket'e verildiği doğrudan gösterilmedi. PCG32 varlığı kriptografik rastgelelik kanıtı değildir.
+- **Henüz bilinmiyor:** `$f69301` çağıranları ve PRNG çıktısının kullanım yeri; `$f72738` karıştırma girdisinin kaynağı ve çıktısının tüketicisi; `$f73179` dönüşümünün algoritması ve veri türü; `$If` host-call sembollerinin JS/Godot eşlemesi; `$f56560` için dolaylı tablo/çağıran ilişkileri.
+- **Sonraki adım:** `$f69301`, `$f72738` ve `$f73179` için tüm WAT parçalarında doğrudan/dolaylı çağıranları bul ve girdiden çıktıya veri akışını izle. Özellikle `$f72738`'deki 64-bit karıştırma girdisinin ağ tamponu/opcode/paket uzunluğu mu yoksa oyun nesnesi/veri durumu mu olduğunu kanıtla. `$If` içindeki host-call'ları import tablosu ve JS tarafındaki WASM import eşlemesiyle ilişkilendir. Paket gönderimi veya şifreleme sonucuna varmak için WebSocket'e ulaşan tampon veri akışı gösterilmeli.
