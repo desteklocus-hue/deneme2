@@ -191,3 +191,29 @@ Bu not, dosyanın tamamının incelendiği anlamına gelmez. Devamında dosyanı
 - **Kanıt:** Yukarıda belirtilen ilk 1.250 satır içindeki parçalı alıntılarda alan ofsetleri, 12 byte kayıt adımı, bellek ayırma/başlatma örüntüleri, atomik/SIMD işlemleri ve belirtilen yardımcı çağrılar gözlendi.
 - **Yorum:** `$f21272` ve `$f21275` nesne oluşturma/başlatma; `$f21273` sayısal/trigonometrik hesaplama; `$f21271` referans/yaşam döngüsü yönetimiyle uyumlu görünüyor. Bunlar örüntü temelli yorumlardır, kesin sembol anlamları değildir.
 - **Henüz bilinmiyor:** Dosyanın geri kalanındaki işlevler, bu fonksiyonların gerçek tür/amaçları ve herhangi birinin oyun paketi, şifreleme/çözme veya ağ gönderim zincirine bağlanıp bağlanmadığı.
+
+
+## Parça 011 — `index_wat_part_011.wat`
+
+- Kaynak: https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_011.wat
+- İnceleme tarihi: 2026-12-07
+- GitHub üzerinden tam dosya içeriği alındı; blob SHA: `1abda761a58b113fc3dd1ead1d6bc53657368469`.
+- Dosya boyutu: 20,971,497 karakter; 1 satır.
+- 1,134 WASM fonksiyon tanımı bulundu. Tanımlar `$f23470` ile başlıyor ve `$f24603` ile bitiyor; tanım kimlikleri bu aralıkta kesintisiz.
+- Dosyanın ilk fonksiyon tanımı satır 1'de başlıyor; öncesindeki yaklaşık 168 satır, önceki parçadan devam eden bir fonksiyon gövdesi. Dosyanın sonunda `$f24603` tanımı başlıyor ancak dosya bu gövde tamamlanmadan bitiyor. Dolayısıyla iki sınırdaki fonksiyonun gövdesi bu dosyada tam değil.
+- Doğrudan `call $fN` / `call $Jf` biçiminde 48,210 çağrı satırı ve 2,225 farklı doğrudan çağrı hedefi sayıldı; ayrıca 1,175 `call_indirect` kullanımı var.
+- En sık doğrudan çağrılan hedefler: $Jf (7,729), $f357 (5,340), $f358 (3,556), $f363 (2,930), $f361 (2,191), $f362 (1,704), $f359 (1,428), $f367 (1,354), $f370 (1,058), $f360 (1,057). Bunlar yalnızca çağrı frekanslarıdır; tek başına işlevsel anlam veya ağ rolü göstermez.
+- En büyük iki fonksiyon gövdesi `$f24404` (satır 207.644; yaklaşık 3.369.097 karakter; 764 SIMD `v128` komutu) ve `$f24450` (satır 266.285; yaklaşık 3.141.966 karakter; 1.114 SIMD `v128` komutu). Bu gövdeler yoğun vektör/SIMD işlemleri ve çok sayıda yardımcı çağrı içeriyor. Yalnızca bu örüntüden görevlerini kesin sınıflandırmak mümkün değil; kripto, paket veya ağ işlevi oldukları sonucuna varılmadı.
+- Diğer büyük gövdeler arasında `$f24575` (satır 597.042; yaklaşık 965.392 karakter; 2.972 doğrudan çağrı) ve `$f24537` (satır 498.295; yaklaşık 759.613 karakter; 2.410 doğrudan çağrı) bulunuyor. Bunlar hedefli inceleme için aday olarak ayrıldı; rolleri henüz belirlenmedi.
+- Açık metin taramasında `WebSocket`, `socket`, `encrypt`, `decrypt`, `crypto`, `packet`, `payload`, `send`, `receive`, `crc`, `GodotWebSocket` ve `_godot_js_websocket_send` eşleşmesi bulunmadı. Bu, sembolleri anonimleştirilmiş WASM'de ağ/kripto işlevlerinin kesinlikle bulunmadığını kanıtlamaz.
+- `memory.copy` 67, `memory.fill` 38, `v128` ailesi 5.579 ve `i8x16` 5 kez görüldü. Bu komutlar genel veri işleme/SIMD kodlarında da bulunabildiğinden tek başına ağ veya şifreleme göstergesi sayılmadı.
+- Önceki incelemelerde izlenen `$f56560` ve `$f20461` bu parçada ne tanımlanıyor ne de metin olarak referans ediliyor.
+- **Sonuç:** Parça 011, çok sayıda fonksiyon ve özellikle büyük SIMD ağırlıklı gövdeler içeriyor. Bu parçada oyun paketi hazırlama, şifreleme/çözme veya WebSocket gönderim zinciri kanıtlanmadı. `$f24404`, `$f24450`, `$f24575` ve `$f24537` yalnızca sonraki hedefli inceleme adaylarıdır.
+
+### Parça 011 devam notu
+
+Bu dosya yeniden baştan taranmayacak. Öncelik, büyük gövdeler `$f24404` ve `$f24450` içindeki veri akışını ve çağrı hedeflerini; ayrıca `$f24575` / `$f24537` fonksiyonlarının çağıranlarını hedefli incelemek. Özellikle bu fonksiyonların WASM import/export noktalarına veya bilinen istemci WebSocket köprüsüne bağlandığı gösterilmeden ağ/paket rolü atfedilmeyecek. Parça 010'un önceki notu yalnızca ilk 1.250 satırın kısmi incelemesidir; bu bölüm 010'un tamamı hakkında sonuç olarak kullanılmamalıdır.
+
+- **Kanıt:** Tam dosyanın GitHub içeriği alındı; boyut, satır, fonksiyon tanımı, çağrı ve SIMD sayıları hesaplandı; sınırdaki eksik gövdeler belirlendi.
+- **Yorum:** `$f24404` ve `$f24450` büyük SIMD/veri işleme adaylarıdır; kesin görevleri henüz bilinmiyor.
+- **Henüz bilinmiyor:** Büyük adayların gerçek işlevleri, çağrı zincirleri ve oyun paketinin hazırlanması/şifrelenmesi/iletilmesiyle ilişkileri.
