@@ -788,3 +788,82 @@ br_table $B5 $B4 $B3 $B2 $B1
 1. `$f6705)'in dört parametresinin çağrı anındaki anlamını, özellikle `$p2) ve `$p3)'ün çıktı/değer alanlarını, callback çağrı sözleşmesi üzerinden kesinleştir.
 2. İkinci Variant'ın tür alanını ve payload alanını izle; tür 24 dalı çalışıyorsa vtable offset 52'deki gerçek fonksiyon indeksini ve hedefini çöz.
 3. Callback'in ürettiği JavaScript değerini `_godot_js_websocket_send)'e kadar izle. Aradaki JS wrapper dönüşümünü ve son `p_buf`/`p_buf_len` değerlerini bağlamadan gerçek gönderim tamponu adresi/uzunluğu açıklanmış sayılmaz.
+
+## Altıncı aşama — callback 458: Variant → JavaScript proxy dönüşümü
+
+- İnceleme tarihi: 2026-12-08.
+- İncelenenler: index_wat_part_003.wat (f6705, satır 608347), index_wat_part_021.wat (e0 element tablosu) ve Godot 4.5-stable kaynak kodundaki javascript_bridge_singleton.cpp, library_godot_javascript_singleton.js, object.h, library_godot_websocket.js ve emws_peer.cpp.
+- Bu aşamada callback'in görevi ve tür 24 dalındaki sanal çağrı, Godot kaynak koduyla birebir eşleştirildi.
+
+### Kesin eşleme: f6705 = JavaScriptObjectImpl::_variant2js
+
+WAT imzası dört i32 parametre ve i32 dönüş değeridir. Godot 4.5-stable C++ imzası ise _variant2js(const void **p_args, int p_pos, godot_js_wrapper_ex *r_val, void **p_lock) şeklindedir. Parametre eşlemesi:
+
+| WAT | C++ | Görev |
+|---|---|---|
+| p0 | p_args | Variant işaretçilerinden oluşan argüman dizisinin taban adresi |
+| p1 | p_pos | Dönüştürülecek argümanın sıfır tabanlı indeksi |
+| p2 | r_val | Dönüştürülen değerin yazıldığı godot_js_wrapper_ex exchange alanı |
+| p3 | p_lock | Geçici kaynakların serbest bırakılması için lock işaretçisinin çıktı adresi |
+
+- WAT'taki p0 + p1*4 ve i32.load işlemleri, C++ kaynağındaki args[p_pos] erişimiyle eşleşir.
+- Variant'ın ilk i32 alanı tür kodudur; fonksiyon BOOL, INT, FLOAT, STRING ve OBJECT dallarını seçer.
+- p3 gönderim tamponu, argüman sayısı veya ikinci JS argümanı değildir. STRING dalında oluşturulan geçici CharString'ın sahiplik/serbest bırakma işaretçisini taşır. OBJECT dalında kullanılmaz.
+- p2, byte tamponunun adresi değil; tür dönüşümünün sonuç değerini taşıyan exchange yapısının adresidir.
+
+### Tür 24 dalındaki call_indirect hedefi
+
+- t4 imzası (i32, i32) -> i32 şeklindedir.
+- WAT, Variant içindeki Object işaretçisini alır; nesnenin vtable işaretçisinin +52 alanından fonksiyon indeksini okuyarak call_indirect yapar. İkinci argüman 4815788 sabitidir.
+- Godot 4.5-stable kaynak kodunda OBJECT dalı Object::cast_to<JavaScriptObject>(v->operator Object *()) çağrısını yapar.
+- Aynı sürümün object.h dosyasında Object::cast_to<T>, p_object->is_class_ptr(T::get_class_ptr_static()) kontrolünü yapar. GDSOFTCLASS makrosu is_class_ptr(void *) metodunu sanal metot olarak tanımlar/override eder.
+- Bu nedenle WAT'taki vtable +52 çağrısı, is_class_ptr(JavaScriptObject::get_class_ptr_static()) sınıf kontrolüdür. 4815788, kontrolün ikinci argümanı olan sınıf işaretçisi sabitidir.
+- Çağrının somut WASM fonksiyon indeksi nesnenin dinamik sınıfına bağlıdır. Statik WAT'tan tek bir sabit fN hedefi vermek doğru değildir; çözülen sanal metot semantiği is_class_ptr'tır.
+- Kontrol başarılıysa WAT nesnenin +164 alanındaki 32 bit değeri okur. C++ kaynağında bu alan JavaScriptObjectImpl::_js_id üyesidir. Başarısızsa sonuç sıfırdır. Bu değer p2 exchange alanına yazılır.
+
+**Sonuç:** Tür 24 dalı, Variant içindeki Object'in JavaScriptObject olup olmadığını denetler; öyleyse ona karşılık gelen JavaScript proxy ID'sini üretir. Bu dal oyun nesnesinin rastgele bir alanını okumaz.
+
+### Callback çıktısının gerçek JavaScript değerine dönüşmesi
+
+Godot 4.5-stable library_godot_javascript_singleton.js içindeki godot_js_wrapper_object_call şu sırayı izler:
+
+1. p_convert_callback fonksiyonunu alır.
+2. Her argüman indeksi için convert(p_args, i, p_exchange, p_lock) çağırır.
+3. Dönüş türü ve exchange içeriğini GodotJSWrapper.variant2js(type, p_exchange) ile JS değerine çevirir.
+4. Lock doluysa freeLock çağırır.
+5. Son olarak obj[method](...args) çağrısını yapar.
+
+JS tarafındaki variant2js tür 24 dalı, exchange içindeki i64 proxy ID'sini GodotJSWrapper.get_proxied_value(...) ile gerçek JavaScript nesnesine çözer. Böylece callback 458'in ürettiği sonuç, yalnızca sayısal ID olarak kalmaz; hedef metodun argümanı olan gerçek JS nesnesine dönüşür. Bu, daha önce gözlenen f56560 → _godot_js_wrapper_object_call → WebSocket.send() zinciriyle uyumludur.
+
+### Önemli ayrım: godot_js_websocket_send ayrı bir yoldur
+
+Godot 4.5-stable modules/websocket/library_godot_websocket.js içindeki godot_js_websocket_send(p_id, p_buf, p_buf_len, p_raw), WASM heap'inden p_buf/p_buf_len kullanarak byte kopyalar ve GodotWebSocket.send çağırır. modules/websocket/emws_peer.cpp içindeki EMWSPeer::_send bu yolu kullanır.
+
+Bu, JavaScriptObjectImpl::callp → godot_js_wrapper_object_call → obj[method](...args) yolundan farklıdır. Mevcut çalışma zamanı stack'i doğrudan JavaScript nesnesinin send metoduna giden wrapper-object-call yolunu gösterdiği için godot_js_websocket_send içindeki p_buf/p_buf_len, bu çağrının tampon adresi/uzunluğu olarak kabul edilmemelidir.
+
+### Güncellenmiş kanıt durumu
+
+- **Kesin:** Callback 458, e0 element segmentindeki tablo indeksi 458'e karşılık gelen f6705 fonksiyonudur.
+- **Kesin:** f6705, JavaScriptObjectImpl::_variant2js callback'idir; p0=p_args, p1=p_pos, p2=r_val, p3=p_lock.
+- **Kesin:** Tür 24 dalındaki sanal çağrı Object::cast_to<JavaScriptObject> için is_class_ptr(JavaScriptObject::get_class_ptr_static()) kontrolüdür; başarılıysa _js_id exchange alanına yazılır.
+- **Kesin:** JS wrapper, callback çıktısını variant2js ile gerçek JS proxy nesnesine dönüştürüp obj[method](...args) çağrısına verir.
+- **Kesin:** godot_js_websocket_send, EMWSPeer tarafından kullanılan ayrı WebSocket gönderim yoludur; wrapper-object-call yolu ile karıştırılmamalıdır.
+- **Henüz bilinmiyor:** WebSocket.send çağrısındaki her argümanın gerçek çalışma zamanı Variant türü; gönderi verisinin STRING mi yoksa JavaScriptObject mı olduğu.
+- **Henüz bilinmiyor:** OBJECT ise proxy ID'nin hangi gerçek JS nesnesine çözüldüğü ve nesnenin ArrayBuffer/TypedArray olup olmadığı.
+- **Henüz belirlenmedi:** Native WebSocket.send metoduna verilen JS değerinin içerik baytları ve varsa backing buffer'ın WASM bellek adresi/uzunluğu. Bunlar p_args taban adresinden veya ayrı godot_js_websocket_send API'sinden çıkarılamaz.
+
+### Sonraki hedef
+
+1. Önceden yakalanan p_args adresindeki her Variant'ın tür etiketini ve payload'ını çalışma zamanı verisiyle doğrula.
+2. Tür 24 ise _js_id değerinin JS proxy tablosunda hangi nesneye çözüldüğünü belirle; nesnenin türünü kanıtla.
+3. Nesne bir ArrayBuffer/TypedArray ise backing-store başlangıcını ve uzunluğunu JS nesnesiyle ilişkili bellek verisinden çıkar. Bu eşleme kurulmadan gerçek gönderim tamponu adresi ve uzunluğu raporlanmamalıdır.
+
+### Kaynak bağlantıları
+
+- [WAT parça 003 — f6705](https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_003.wat)
+- [WAT parça 021 — e0 fonksiyon tablosu](https://github.com/desteklocus-hue/deneme2/blob/main/index_wat_part_021.wat)
+- [Godot 4.5-stable — javascript_bridge_singleton.cpp](https://github.com/godotengine/godot/blob/4.5-stable/platform/web/javascript_bridge_singleton.cpp)
+- [Godot 4.5-stable — library_godot_javascript_singleton.js](https://github.com/godotengine/godot/blob/4.5-stable/platform/web/js/libs/library_godot_javascript_singleton.js)
+- [Godot 4.5-stable — object.h](https://github.com/godotengine/godot/blob/4.5-stable/core/object/object.h)
+- [Godot 4.5-stable — library_godot_websocket.js](https://github.com/godotengine/godot/blob/4.5-stable/modules/websocket/library_godot_websocket.js)
+- [Godot 4.5-stable — emws_peer.cpp](https://github.com/godotengine/godot/blob/4.5-stable/modules/websocket/emws_peer.cpp)
