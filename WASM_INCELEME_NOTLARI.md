@@ -1390,3 +1390,42 @@ Godot istemci kaynak kodunda bu iki alan farklı amaçlarla kullanılır: `0x24`
 - **Tamamlandı:** Kutu penceresindeki slotun başarılı alma yanıtından sonra kaldırılması.
 - **Açık:** `amount=1` ile `amount=7` farkının sunucu tarafındaki nedeni ve `0x24` miktar alanının oyun mantığındaki kesin anlamı.
 - Önceki WASM/WebSocket gönderim köprüsü bulguları bu incelemede yeniden ele alınmamıştır.
+
+
+## On ikinci aşama — Kutu alma zamanlaması ve istemci kabul kuralları
+
+- İnceleme tarihi: 2026-12-08.
+- Kanıt kaynağı: Kullanıcının paylaştığı `world/loot_box_rules.gd` (satır 23–118).
+- Bu bölüm istemci tarafındaki kuralları kaydeder; sunucu protokolü veya sunucu miktar hesabı olarak yorumlanmamalıdır.
+
+### 1. Mesafe kontrolü
+
+- `PICKUP_RANGE = 20.0` (`:23`).
+- `is_within_pickup_range(distance_squared)`, karesel mesafeyi `20²` ile karşılaştırır (`:53–54`).
+- `client_may_open_at(dx, dz)`, `dx² + dz²` değerini bu kontrole verir (`:57–58`).
+- Bu, istemcinin kutu açma akışında kullandığı 20 birimlik yerel mesafe sınırını kanıtlar; sunucunun ayrıca mesafe kontrolü yapıp yapmadığını göstermez.
+
+### 2. Alma isteği için zamanlama
+
+- `TAKE_AFTER_OPEN_SECONDS = 0.15` saniye (`:25`).
+- `CLIENT_TAKE_WAIT_SECONDS = TAKE_AFTER_OPEN_SECONDS + 0.05` olduğundan toplam bekleme 0.20 saniyedir (`:27`).
+- `client_may_take(answered, answer_arrived_at, now)`, yalnızca yanıt alınmışsa ve yanıt gelişinden itibaren en az 0.20 saniye geçmişse true döndürür (`:84–85`).
+- Bu kural istemci tarafında alma isteğinin zamanlamasını sınırlar; sunucunun miktar/slot yanıtı üretimini açıklamaz.
+
+### 3. Kutu yanıtı eşleştirmesi ve açılma sonuçları
+
+- `is_answer_for_latest(answer_box, latest_asked)`, yalnızca `latest_asked != 0` ve iki kutu ID'si eşitse true döndürür (`:79–80`). Böylece istemci yalnızca en son sorduğu kutuya ait yanıtı kabul edecek şekilde eşleştirme yapar.
+- Açılma sonuç sabitleri `OPEN_OPENED=0`, `OPEN_GONE=1`, `OPEN_NOT_YOURS=2`, `OPEN_TOO_FAR=3`, `OPEN_DEAD=4`, `OPEN_BUSY=5`, `OPEN_TOO_FAST=6`, `OPEN_CHANGING_ZONE=7` ve `OPEN_RESULT_COUNT=8` olarak tanımlıdır (`:34–42`).
+- `open_result_text()` bu sonuçların bir kısmını istemci metin kimliklerine eşler (`:62–76`).
+
+### 4. Miktar farkı açısından sonuç
+
+Bu dosyada kutu slot miktarını `0x24` yanıtından alan, miktarı değiştiren veya `0x26` sonucundaki miktarı hesaplayan bir kural yoktur. Dosya yalnızca mesafe, yanıt eşleştirme ve alma zamanlamasını tanımlar. Önceki aşamada bulunan `0x24 amount=1` ve `0x26 amount=7` farkına bu dosya açıklama getirmez.
+
+### 5. Kesinleşen ve açık kalan noktalar
+
+- **Kesin:** İstemci tarafındaki alma bekleme eşiği 200 ms'dir.
+- **Kesin:** Kutu yanıtı, en son istenen kutu ID'siyle eşleşmelidir.
+- **Kesin:** İstemcinin yerel kutu açma mesafe sınırı 20 birimdir.
+- **Açık:** `0x24` içeriğindeki miktar ile `0x26` alma yanıtındaki miktarın sunucu tarafındaki ilişkisi.
+- **Açık:** `0x26` içindeki status ve slot değerlerinin protokol genelindeki anlamı; mevcut kaynak yalnızca istemcinin `result=1` dalındaki davranışını gösterir.
