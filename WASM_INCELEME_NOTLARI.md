@@ -1581,6 +1581,22 @@ session nesnesi KO_HUB üzerinde mevcut. Önceki __KO_CAPTURED__ nesnesinde ayn�
 
 ### 5. Sonraki hedef
 
+### 5.2. KO_HUB ve session üyelerinin gerçek adları / işlev sınırı
+
+- Kullanıcı, sınırlı JSON.stringify sorgusunun tam çıktısını paylaştı.
+- `KO_HUB` üyeleri (14): `screen`, `glQueries`, `shaderProbe`, `frameProbe`, `memoryProbe`, `session`, `initialMemory`, `wasmCodeCache`, `shell`, `packs`, `socket`, `leave`, `paste`, `file`.
+- `KO_HUB.session` üyeleri (6): `stage`, `build`, `memory`, `reports`, `error`, `drop`.
+- Fonksiyon kaynakları:
+  - `stage(name)`: `SESSION_STAGES` içinde bulunan aşama adını `record.s` alanına yazar ve `save()` çağırır.
+  - `build(sha)`: 64 karakterlik hex SHA biçimini doğrular; ilk 8 karakterini `record.v` alanına yazar ve `save()` çağırır.
+  - `memory(state)`: `initialMemory = state` ataması yapar.
+  - `drop(query)`: `DROP_QUERY_PATTERN` ile eşleşen string için `sendDiagBeacon(win, doc, DROP_BEACON_PATH, query)` çağırır.
+  - `reports` bir Promise; `error` nesne türünde fakat constructor bilgisi null.
+- **Kanıta dayalı sınıflandırma:** Bu üyeler oturum aşaması/build/memory tanılama kaydı ve tanılama beacon'ı davranışları gösterir. Oyun oturumu, SceneTree, GDScript node'u veya oyun komut API'si olduklarına dair kanıt yoktur. `KO_HUB.session`, oyun metotlarına erişim yolu adayı olmaktan çıkarılmıştır.
+- `KO_HUB` üzerindeki `packs`, `shell`, `socket`, `leave` gibi diğer üyeler henüz oyun API'si olarak sınıflandırılmamıştır; yalnızca adlarından işlev çıkarımı yapılmayacaktır.
+- Bu incelemede hiçbir session fonksiyonu çağrılmadı; oyun komutu veya ağ gönderimi yapılmadı.
+- Sonraki hedef: yalnızca `KO_HUB.packs` ve `KO_HUB.shell` nesnelerinin sınırlı, getter çalıştırmayan özellik tanımlarını incelemek. `socket` nesnesi transport/diagnostic katmanı olarak ayrıştırılmadan oyun paketi API'si sayılmayacaktır.
+
 ### 5.1. Sınırlı hub/session enumerasyonu sonucu
 
 - Kullanıcı, yukarıdaki sınırlı `describe()` sorgusunu çalıştırdı.
