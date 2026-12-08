@@ -1786,3 +1786,52 @@ Bir sonraki hedef KO_HUB.session nesnesinin sınırlı yüzeyini çıkarmaktır.
 - Henüz kanıtlanmadı: JS tarafından çağrılabilir Godot ObjectDB instance lookup, çalışan SceneTree/root Node referansı veya GDScript metodu çağırma yolu.
 - Sonraki hedef, geniş nesne enumerasyonu veya bellek taraması yapmak değil; WAT'ta daha önce belirlenen Godot web wrapper/import sınırından geriye doğru, JavaScript tarafına Godot Object/Variant/Callable döndüren somut bir ters yönlü API olup olmadığını fonksiyon gövdesi ve çağrı ilişkisiyle doğrulamaktır. Yalnızca string/metadata eşleşmesi erişim kanıtı sayılmayacaktır.
 - Bu incelemede hiçbir oyun fonksiyonu çağrılmadı; karakter hareketi, oyun komutu, paket gönderimi veya ağ trafiği tetiklenmedi.
+
+## On dokuzuncu aşama — Canlı KO socket hook'u ve transport çerçevesi bulgularının rapora eklenmesi
+
+- İnceleme tarihi: 2026-12-08.
+- Kanıt kaynakları:
+  1. Kullanıcının canlı tarayıcı konsolunda çalıştırdığı window.__KO_ENGINE_INSTANCE__?.rtenv?.ko?.socket sorgusu ve socket.send hook çıktısı.
+  2. Kullanıcının bu konuşmada paylaştığı önceki 111.txt analiz özeti. Bu özetin ham dosyası bu aşamada bağımsız olarak yeniden okunamadığından 62 kayıtlık istatistikler, ham dosyadan yeniden doğrulanmış veri değil, önceki analizden aktarılan bulgu olarak işaretlenmiştir.
+  3. Önceki kaynak incelemesinde kaydedilen autoload/net.gd, autoload/platform.gd ve Module.ko.socket.send davranışları.
+
+### 1. Canlı JS socket nesnesine erişim — doğrulandı
+
+- window.__KO_ENGINE_INSTANCE__ üzerinden rtenv.ko.socket nesnesine erişildi.
+- Kullanıcı tarafından kurulan socket.send hook'u gerçek gönderim sırasında çalıştı ve [KOT SOCKET SEND] kaydı üretti.
+- Paylaşılan örnek kayıtta zaman 2026-12-08T11:35:34.696Z, socket ID 3, argüman türü string, Base64 metin uzunluğu 12, Base64 çözümünden sonraki byte uzunluğu 9 olarak raporlandı.
+- Orijinal çağrı argümanları [3, "BHK2AwAAAAAA"] idi.
+- **Kesin sonuç:** KO_Tracker userscript'i, çalışan Godot web runtime'ının ko.socket.send(id, text) JavaScript adaptörüne erişebilir ve gerçek istemci gönderimini gözlemleyebilir. Socket ID 3 bu gözlem örneğinde kullanılmıştır; her oturumda sabit kalacağı varsayılmayacaktır.
+
+### 2. Socket adaptörünün gerçek görevi — transport katmanı
+
+- Kaynakta görülen ko.socket.send(id, text), Base64 metnini byte dizisine çevirip hazır WebSocket'in send() metoduna iletir.
+- Bu katman, uygulama verisini WebSocket'e taşıyan adaptördür. Godot StreamPeer / Net.send(writer) / _conn.send_payload(writer.data) çağrılarının eşdeğeri değildir.
+- autoload/net.gd içindeki üst seviye yol send(writer) → _conn.send_payload(writer.data); autoload/platform.gd içindeki platform yolu ise Platform.socket_send(handle, bytes) → Module.ko.socket.send(handle, base64) şeklindedir.
+- Dolayısıyla ko.socket.send fonksiyonunu doğrudan çağırmak, yalnızca alt taşıma katmanına veri vermektir. Bu çağrının Godot'un üst seviye gönderim kuyruğunu, _up_total gibi oturum/ACK sayaçlarını veya paket oluşturma durumunu güncellediği kanıtlanmamıştır.
+- **Düzeltme:** Önceki çalışma notlarında önerilen runtimeSocket.send(clientSocketId, bytesToBase64(frame)) yaklaşımı, istemciye ait oyun komutunu normal Godot gönderim yolundan geçirmek olarak sunulmamalıdır. Bu yalnızca alt WebSocket adaptörüne doğrudan gönderimdir; oturum senkronizasyonu kanıtlanmadan oyun komutu gönderim yöntemi olarak kullanılmayacaktır.
+
+### 3. 111.txt için önceki analizden aktarılan transport kayıtları
+
+- Kullanıcının bu konuşmada aktardığı önceki analiz, 111.txt içinde toplam 62 gönderim kaydı bulunduğunu bildiriyor:
+  - 30 adet 0x04 ACK, 9 byte.
+  - 28 adet 0x03 DATA, 28 byte.
+  - 3 adet 0x03 DATA, 29 byte.
+  - 1 adet 0x03 DATA, 25 byte.
+- Aynı özet, bu kayıtların socket ID 3 üzerinden ve aynı _godot_js_wrapper_object_call / $f56560 sınırından geçtiğini; WASM stack gözleminde $f7421, $f2316, $f43550, $f9026 fonksiyonlarının da göründüğünü bildiriyor. Bu stack sıralaması tek başına doğrudan çağrı zinciri kanıtı olarak yorumlanmayacaktır.
+- Aktarılan 28-byte DATA örneği:
+  03 1c 83 00 00 00 00 00 00 aa 55 0d 00 a4 f0 f3 11 7e 43 70 97 fa 72 58 02 bc 55 aa
+- Bu örnekte ilk byte 03 DATA tipidir; ardından gelen sekiz byte little-endian transport offset alanı olarak yorumlanmıştır. Sonraki iç çerçeve aa 55 ... 55 aa biçimindedir. İç çerçeve uzunluk alanı 0d 00 (=13) ve çevreleyen başlık/sonlandırıcılarla toplam iç çerçeve uzunluğu 19 byte olarak raporlanmıştır.
+- Aktarılan ardışık DATA offset örnekleri 0x831c, 0x832f, 0x8342, 0x8355; artış her adımda 0x13 (=19) şeklindedir. Bu örnekler, transport offset artışının iç çerçevenin toplam byte uzunluğuyla uyumlu olduğunu gösterir.
+- Bu kayıtların 62 adetlik sayımı ve örnekleri, önceki analizden aktarılan kanıttır; ham 111.txt bu ekleme sırasında yeniden okunmadığı için tekrar doğrulanmış sayılmamalıdır.
+
+### 4. Entegrasyon mimarisi için sonuç
+
+- **Kesinleşen:** Tarayıcıdaki çalışan Engine instance yakalandı; rtenv.ko.socket bulundu; socket.send hook'u gerçek istemci trafiğini gördü; örnek socket ID 3'tür.
+- **Kesinleşen:** ko.socket.send alt seviye Base64 → byte → WebSocket adaptörüdür.
+- **Kesinleşmeyen:** KO_Tracker'dan bu adaptöre doğrudan çağrı yapıldığında Godot'un _up_total, ACK/offset ve gönderim kuyruğunun doğru biçimde ilerlediği.
+- **Kesinleşmeyen:** $f56560 parametrelerinden gerçek buffer pointer/length eşlemesinin çıkarıldığı; $f56560 WASM → JS sınırında gözlenen son köprü olarak kalmaktadır.
+- **Kesinleşmeyen:** $f9026 → $f43550 → $f2316 → $f7421 → $f56560 ilişkilerinin tamamının statik call-site ve parametre veri akışıyla kanıtlandığı. Bu ilişki çalışma hipotezi/izleme hedefi olarak tutulmalı; tek bir stack görüntüsünden kesin çağrı grafiği ilan edilmemelidir.
+- **Kesinleşmeyen:** İç aa55 ... 55aa verisinin oyun opcode/payload içeriği veya şifreleme dönüşümünün tam yeri.
+- **Kesinleşmeyen:** Gelen WebSocket verisinden oyun paketine giden inbound decode zinciri.
+- **Bir sonraki teknik hedef:** ko.socket.send üzerinden keyfi oyun verisi göndermek değil; mevcut istemci akışında Net.send(writer) çağrısının oluşturduğu Writer/Variant verisini ve _conn.send_payload çağrısını gözlemleyerek aynı üst seviye istemci API'sinin KO_Tracker komutlarına nasıl sunulacağını bulmak. Bu yol bulunmadan ham DATA/ACK gönderimi yapılmayacak.
