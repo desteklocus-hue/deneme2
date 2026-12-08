@@ -1137,6 +1137,54 @@
             return;
         }
 
+        if (command.type === "loot_action") {
+            const payload = command.payload || {};
+            const action = String(payload.action || "");
+            const value = action === "open_bundle"
+                ? Number(payload.mob_id)
+                : action === "get_item"
+                    ? Number(payload.item_id)
+                    : 0;
+
+            if (!["open_bundle", "get_item"].includes(action)
+                    || !Number.isSafeInteger(value) || value <= 0) {
+                sendCommandResult(
+                    command, false, "Geçersiz loot eylemi veya kimlik.",
+                    { payload: payload }
+                );
+                return;
+            }
+
+            if (typeof page.koLootAction !== "function") {
+                sendCommandResult(
+                    command, false,
+                    "Godot köprüsü hazır değil: window.koLootAction bulunamadı."
+                );
+                return;
+            }
+
+            try {
+                page.koLootAction(action, value);
+                sendCommandResult(
+                    command, true,
+                    "Eylem Godot köprüsüne aktarıldı; oyun sunucusu onayı bekleniyor.",
+                    {
+                        action: action,
+                        value: value,
+                        bundle_id: Number(payload.bundle_id) || 0,
+                        slot: Number.isInteger(Number(payload.slot))
+                            ? Number(payload.slot) : null
+                    }
+                );
+            } catch (error) {
+                sendCommandResult(
+                    command, false,
+                    "Godot köprüsü çağrısı başarısız: " + String(error)
+                );
+            }
+            return;
+        }
+
         sendCommandResult(
             command,
             false,
