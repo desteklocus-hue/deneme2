@@ -761,9 +761,13 @@ class AutoLootManager:
         bundle = self.bundles[self.active_bundle_id]
 
         if bundle["state"] == "dropped":
+            mob_id = int(bundle.get("mob_id") or 0)
+            if mob_id <= 0:
+                return None
             action = {
                 "type": "open_bundle",
                 "bundle_id": self.active_bundle_id,
+                "mob_id": mob_id,
             }
         elif bundle["state"] == "ready":
             item = next(
@@ -3240,19 +3244,47 @@ class MainWindow(QMainWindow):
         )
 
     def dispatch_auto_loot_action(self):
-        """Loot olaylarını izler; istemci API'si olmadan ağ gönderimi yapmaz.
-
-        AutoLootManager gelen loot/bundle/item_get olaylarından durum üretmeye
-        devam eder. Eylem kuyruğunu tüketmek veya Python'dan socket_send
-        göndermek burada özellikle yapılmaz.
-        """
+        """Siradaki loot eylemini oyun sayfasindaki Godot koprusune kuyruklar."""
         if not self.auto_loot_enabled:
             return
 
+        action = self.auto_loot_manager.next_action()
+        if action is None:
+            if hasattr(self, "auto_loot_status"):
+                pending = self.auto_loot_manager.pending_action
+                if pending:
+                    status = (
+                        f"İşlem bekleniyor: {pending.get('type')} | "
+                        f"Sandık: {pending.get('bundle_id')}"
+                    )
+                else:
+                    status = "Otomatik loot açık; uygun sandık/eşya bekleniyor."
+                self.auto_loot_status.setText(status)
+            return
+
+        payload = {
+            "action": action["type"],
+            "bundle_id": int(action.get("bundle_id", 0)),
+        }
+        if action["type"] == "open_bundle":
+            payload["mob_id"] = int(action["mob_id"])
+        elif action["type"] == "get_item":
+            payload["item_id"] = int(action["item_id"])
+            payload["slot"] = int(action["slot"])
+        else:
+            return
+
+        command_id = self.tracker_server.enqueue_command(
+            "loot_action", payload
+        )
+        print(
+            f"[AUTO LOOT] Komut kuyruğa alındı: {command_id} | "
+            f"{payload}"
+        )
         if hasattr(self, "auto_loot_status"):
             self.auto_loot_status.setText(
-                "Loot algılama açık. Otomatik açma/toplama gönderimi kapalı; "
-                "istemciye ait gerçek oyun eylemi bağlantısı henüz doğrulanmadı."
+                f"İstemciye komut gönderildi: {payload['action']} | "
+                f"Sandık: {payload['bundle_id']}"
             )
 
     def closeEvent(self, event):
