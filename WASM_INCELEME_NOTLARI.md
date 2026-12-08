@@ -1581,6 +1581,24 @@ session nesnesi KO_HUB üzerinde mevcut. Önceki __KO_CAPTURED__ nesnesinde ayn�
 
 ### 5. Sonraki hedef
 
+### 5.3. KO_HUB.packs ve KO_HUB.shell incelemesi
+
+- Kullanıcı, `Object.getOwnPropertyDescriptor` kullanan sınırlı incelemenin JSON çıktısını paylaştı.
+- `KO_HUB.packs` üyeleri: `state`, `retry`, `load`, `lazy`, `take`, `release`, `sha`.
+- Fonksiyon kaynaklarından görülen davranış:
+  - `state(wanted)`: `stageSummary(packs, wanted, failed)` sonucunu JSON olarak döndürür.
+  - `retry()`: `failed` doğruysa `run()` çağırır.
+  - `load(file, keep)`: `jobs` ve `downloader` üzerinden dosya indirme işi kurar.
+  - `lazy(file)`: dosyanın indirme işi durumunu döndürür.
+  - `take(file)`: indirme işi `chunk` aşamasındaysa byte parçasını alır ve işi `wait` aşamasına geçirir.
+  - `release(file, mounted)`: indirme işini `jobs` içinden kaldırır, iptal eder ve varsa bekleyen callback'i tamamlar.
+  - `sha(file)`: `downloader.sha(file)` çağrısını döndürür.
+- `KO_HUB.shell` yalnızca `api` alanını içeriyor; türü `number`. Bu alan çağrılabilir fonksiyon veya oyun nesnesi referansı değildir.
+- **Kanıta dayalı sonuç:** `KO_HUB.packs`, asset/paket dosyası indirme ve chunk yaşam döngüsü yöneticisidir; oyun içi `send_bundle_open`, `send_item_get`, SceneTree veya GDScript node erişimi olduğuna dair kanıt yoktur. `KO_HUB.shell.api` de bu amaçla kullanılamaz.
+- Önceki sınıflandırmayla birlikte `KO_HUB.session` ve `KO_HUB.packs` oyun komut API'si adayı olmaktan çıkarılmıştır. `KO_HUB.socket` daha önce gözlenen Base64 → WebSocket taşıma yoludur; oyun paketi üretim API'si olarak kullanılmayacaktır.
+- Bu incelemede hiçbir `packs` fonksiyonu çağrılmadı; indirme, oyun komutu veya ağ gönderimi tetiklenmedi.
+- **Sonraki hedef:** Yakalanmış Engine örneğinin yalnızca iki kendi özelliğinin adını ve descriptor türünü okumak; böylece erişilebilir runtime/config referanslarını ayırmak. Büyük runtime nesnesinde toplu enumeration yapılmayacak.
+
 ### 5.2. KO_HUB ve session üyelerinin gerçek adları / işlev sınırı
 
 - Kullanıcı, sınırlı JSON.stringify sorgusunun tam çıktısını paylaştı.
