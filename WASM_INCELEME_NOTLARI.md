@@ -1664,3 +1664,22 @@ Bir sonraki hedef KO_HUB.session nesnesinin sınırlı yüzeyini çıkarmaktır.
 - Henüz kanıtlanmadı: KO_HUB.session nesnesinin oyun metotlarına erişim sağlayıp sağlamadığı.
 - Henüz kanıtlanmadı: Mevcut oyun API'si üzerinden bir oyun eyleminin istemcinin kendi paket üretim ve gönderim zincirine aktarılması.
 - Bu aşamada istemci kaynak dosyaları değiştirilmedi; KO_Tracker entegrasyonu yapılmadı; ham WebSocket veya doğrudan paket gönderimi denenmedi.
+
+
+## On beşinci aşama ek kaydı — KO_HUB.packs/shell ve Engine instance yüzeyi
+
+- İnceleme tarihi: 2026-12-08.
+- Kanıt kaynağı: Kullanıcının canlı sayfada çalıştırdığı iki sınırlı Object.getOwnPropertyDescriptor sorgusunun çıktısı.
+- KO_HUB.packs için yedi özellik gözlendi: state, retry, load, lazy, take, release, sha.
+- Kaynak parçaları, packs nesnesinin asset indirme işlerini ve indirme chunk'larının yaşam döngüsünü yönettiğini gösteriyor. Bu nesnede oyun komutu, GDScript node veya oyun oturumu API'si olduğuna dair bulgu yok.
+- KO_HUB.shell nesnesinin tek özelliği api; türü number. Çağrılabilir bir API fonksiyonu veya oyun nesnesi referansı değil.
+- Yakalanan Engine instance'ının sınırlı Object.keys(e) çıktısında yalnızca iki kendi özelliği bulundu: config (Object) ve rtenv (Object). Descriptor kontrollerinde ikisi de doğrudan data property olarak okundu; getter çalıştırılmadı.
+- Bu sonuç, Engine instance'ın erişilebilir yüzeyinde ayrı bir SceneTree/ingame/node alanı görünmediğini gösterir. Ancak GDScript nesnelerinin runtime içindeki başka erişim yollarını dışlamaz.
+- Önceki bulgularla birlikte: KO_HUB.session tanılama/telemetri, KO_HUB.packs asset indirme, KO_HUB.shell.api sayısal alan, KO_HUB.socket ise taşıma katmanı olarak ayrıştırılmıştır. Bunlar oyun metotlarına doğrudan çağrı yolu olarak kullanılmayacak.
+- Bu sorgularda hiçbir fonksiyon çağrılmadı; oyun eylemi, paket gönderimi veya ağ isteği tetiklenmedi.
+
+### Sonraki hedef — Engine.config ve sınırlı runtime arayüzü
+
+- İlk olarak yalnızca e.config üzerindeki sınırlı kendi özellikler ve getModuleConfig fonksiyonunun descriptor/kaynak bilgisi incelenecek. Özellikle bu fonksiyonun runtime modülüne ko dışında hangi referansları eklediği veya sakladığı varsayılmayacak.
+- İkinci olarak e.rtenv üzerinde yalnızca önceden bilinen ve dar kapsamlı runtime yüzeyi (ör. cwrap, HEAPU8, HEAPU32 ve küçük bir Object.keys örneklemi) kontrol edilecek. Büyük runtime nesnesinde Reflect.ownKeys, recursive enumeration veya toplu bellek taraması yapılmayacak.
+- Amaç, WASM export/runtime arayüzünden Godot nesne yaşam alanına giden somut bir erişim noktası bulunup bulunmadığını belirlemek. Bu aşamada henüz GDScript node erişimi veya oyun metodu çağrısı kanıtlanmış değildir.
