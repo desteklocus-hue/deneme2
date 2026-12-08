@@ -1835,3 +1835,37 @@ Bir sonraki hedef KO_HUB.session nesnesinin sınırlı yüzeyini çıkarmaktır.
 - **Kesinleşmeyen:** İç aa55 ... 55aa verisinin oyun opcode/payload içeriği veya şifreleme dönüşümünün tam yeri.
 - **Kesinleşmeyen:** Gelen WebSocket verisinden oyun paketine giden inbound decode zinciri.
 - **Bir sonraki teknik hedef:** ko.socket.send üzerinden keyfi oyun verisi göndermek değil; mevcut istemci akışında Net.send(writer) çağrısının oluşturduğu Writer/Variant verisini ve _conn.send_payload çağrısını gözlemleyerek aynı üst seviye istemci API'sinin KO_Tracker komutlarına nasıl sunulacağını bulmak. Bu yol bulunmadan ham DATA/ACK gönderimi yapılmayacak.
+## Yirminci aşama — İlgili WASM fonksiyon gövdeleri ve import imzası üzerinden çağrı ilişkilerinin netleştirilmesi
+
+- İnceleme tarihi: 2026-12-08.
+- Kaynaklar: index_wat_part_001.wat (WASM type/import bölümü); ko_functions.txt; ko_trace_functions.txt. Bu üç dosya GitHub main dalından okundu.
+
+### 1. $a.Af import imzası
+
+- index_wat_part_001.wat içinde import kaydı açıkça (import "a" "Af" (func $a.Af (type $t47))) biçimindedir.
+- Aynı dosyanın type bölümünde $t47 imzası sekiz adet i32 parametre ve i32 dönüş değeri olarak tanımlıdır.
+- **Kesin:** $a.Af, WASM modülünün JavaScript tarafındaki "a.Af" import fonksiyonudur; WASM tarafından sekiz i32 argümanla çağrılır ve i32 sonuç döndürür.
+- İmza tek başına JavaScript implementasyonunun semantiğini veya bu sekiz argümanın buffer/length olarak yorumlandığını göstermez. Bu nedenle argümanların anlamı, import implementasyonu ve çağrı anındaki bellek değerleriyle ayrıca eşleştirilmelidir.
+
+### 2. $f56560 gövdesi — import çağrısından önceki veri akışı
+
+- ko_functions.txt ve ko_trace_functions.txt içindeki $f56560 gövdesinde altı i32 parametre vardır: $p0–$p5.
+- Fonksiyon, $p1 + 164 adresindeki alanı $f576 çağrısına verir; diğer iki argüman olarak kendi stack alanındaki $l6+12 ve $l6+20 adreslerini geçirir. $f576 sonrasında bu stack alanlarının içerikleri okunur.
+- $f56560, $a.Af çağrısından önce seçilen bir i32 değeri, $p3, $p4, sabit 458, stack adresi $l6+24, stack adresi $l6+16 ve sabit 459 değerlerini hazırlar. WASM import imzası sekiz parametre olduğundan, $f576 dönüş değeri de çağrı operand yığınının bir parçasıdır; tam argüman semantiği import implementasyonu görülmeden adlandırılmamalıdır.
+- $a.Af dönüş değeri $p2'ye alınır. Negatif sonuçta $p5 durum alanına 5 yazılır ve $p0 çıktı yapısı sıfırlanır. Başarılı/negatif olmayan sonuçta $f8080 çağrısı $p0, dönüş değeri ve $l6+24 adresiyle yapılır.
+- Fonksiyon ayrıca $l6+12 ve $l6+20 alanlarında tutulan referansları atomik azaltma ve gerekirse $Jf ile bırakma işlemleri yapar.
+- **Kesin:** $f56560, $a.Af importunu çağıran altı parametreli WASM fonksiyonudur; çağrı öncesi stack üzerinde geçici alanlar ve yardımcı fonksiyon çıktıları hazırlar, import sonucunu da çıktı/durum yapısına aktarır.
+- **Henüz kanıtlanmadı:** $p3/$p4'ün byte buffer pointer ve byte length olduğu; $l6+24 veya $l6+16 alanlarının gönderilecek veri buffer'ı olduğu; $a.Af çağrısının tek başına WebSocket.send'e denk geldiği. Bu eşlemeler yalnızca çalışma anı argüman/bellek ölçümü ve JS import implementasyonu ile doğrulanabilir.
+
+### 3. Fonksiyonlar arası doğrudan çağrı kanıtı
+
+- $f43550 gövdesinde $f2316'ya doğrudan call vardır. Çağrı operandları sırasıyla $p0, $l8+12 offsetinden okunan değer, $p1, $p3, $p4, $p5 ve sabit 0'dır. Bu, $f43550 → $f2316 doğrudan çağrı ilişkisini kanıtlar.
+- $f9026 gövdesinde $f43550'ye doğrudan call yoktur. Bu gövdede $Uf tipli call_indirect dispatch, $f2513 ve yardımcı fonksiyon çağrıları bulunur.
+- $f7421 gövdesinde de $f43550'ye doğrudan call yoktur. Bu gövdede $Uf tipli call_indirect dispatch, $f419 ve başka yardımcı çağrılar bulunur.
+- **Düzeltme:** $f9026 → $f43550 → $f2316 → $f7421 → $f56560 şeklindeki tek bir doğrusal doğrudan çağrı zinciri, incelenen fonksiyon gövdeleriyle doğrulanmıyor. Doğrulanmış tek doğrudan bağlantı bu kümede $f43550 → $f2316'dır. $f9026 ve $f7421 içindeki dolaylı çağrıların hedefleri call_indirect tablo/çalışma anı hedefi çözülmeden bu zincire eklenmeyecektir.
+
+### 4. Bu eklemenin teknik sonucu
+
+- $f56560 için artık import imzası, altı parametreli fonksiyon imzası, $f576 sonrası stack alanları, $a.Af dönüşünün kullanımı ve $f8080 çıktı yoluna dair statik gövde bulguları raporda kayıtlıdır.
+- $f56560'ın gönderilecek ham byte buffer'ının pointer/length çiftini doğrudan aldığı henüz kanıtlanmamıştır. Bu yüzden önceki hedef olan “parametrelerden buffer adresi + uzunluğu çıkarma” tamamlandı olarak işaretlenmemelidir.
+- Bir sonraki hedef, $a.Af JavaScript implementasyonunun gerçek kodunu bulup sekiz i32 argümanının hangi sırayla wrapper nesnesi/metodu/argümanları temsil ettiğini çözmek; ardından yalnızca çağrı anında $p3/$p4 ve stack pointer alanlarını gözlemleyerek gerçek byte buffer ile ilişki kurmaktır.
