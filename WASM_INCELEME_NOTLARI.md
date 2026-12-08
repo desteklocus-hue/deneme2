@@ -1196,3 +1196,111 @@ Ayrıca Gold alma sonuçlarında `slot=255` gözlenmiştir. Bu değer özel Gold
 Kutu içeriği parser'ı opcode `0x24` için altı slotu `offset = 1 + index * 6` ile okur; her slotta `item_id=uint32`, `amount=int16` kullanır. Bundle ID payload offset 37'den, status offset 41'den okunur.
 
 **Bir sonraki doğrulama:** `loot_packet_log.txt` içindeki `decoded_packets[].hex` alanlarından bundle 682180'e ait opcode `0x24` ve `0x26` payload'larını çıkarıp ham çözümlenmiş baytlarla bu offsetleri karşılaştır. Özellikle bundle içerik yanıtında slot 1 amount=1 ve item alma sonucunda amount=7 farkının iki ayrı gerçek payload'da da bulunduğunu doğrula. Böylece parser alan eşlemesi ile sunucunun iki farklı yanıtındaki değerler birbirinden ayrılabilir.
+
+
+## Onuncu aşama — Kutu 682180 ham opcode 0x24/0x26 paketleriyle çapraz doğrulama
+
+- İnceleme tarihi: 2026-12-08.
+- Kanıt kaynağı: Kullanıcının paylaştığı çözümlenmiş ham paket kayıtları (2026-12-08 11:39:44.742–11:39:45.989).
+- Bu bölüm yalnızca verilen altı ham kaydı değerlendirir; farklı oturum veya tüm paket türlerine genellenmez.
+
+### 1. Kutu açma isteği ve içerik yanıtı
+
+Giden istek:
+
+```text
+24 c4 68 0a 00
+```
+
+- Opcode: `0x24`.
+- Kutu ID baytları: `c4 68 0a 00` (little-endian uint32) = `682180`.
+- Toplam uzunluk: 5 bayt.
+
+Gelen içerik yanıtı:
+
+```text
+24 00 e9 a4 35 b3 02 58 c6 98 16 01 00 ... c4 68 0a 00 00
+```
+
+Parser'ın daha önce raporlanan altı slotlu düzeniyle eşleşen alanlar:
+- Opcode `0x24`, durum/başlangıç baytı `00`.
+- Slot 0: item ID baytları `00 e9 a4 35` = `900000000`; miktar `b3 02` = `691`.
+- Slot 1: item ID baytları `58 c6 98 16` = `379111000`; miktar `01 00` = `1`.
+- Bundle ID: `c4 68 0a 00` = `682180`.
+- Ham kaydın toplam uzunluğu 42 bayttır.
+
+Bu alanlar, logdaki `bundle_contents` için `682180`, Gold `691` ve `379111000 × 1` değerleriyle eşleşir.
+
+### 2. İki giden eşya alma isteği
+
+Giden paketler:
+
+```text
+26 c4 68 0a 00 58 c6 98 16
+26 c4 68 0a 00 00 e9 a4 35
+```
+
+Her ikisi de 9 bayttır:
+- İlk bayt `0x26`: item alma isteği opcode'u.
+- Sonraki dört bayt `c4 68 0a 00`: bundle ID `682180`.
+- Sonraki dört bayt ilk istekte `58 c6 98 16` = `379111000`; ikinci istekte `00 e9 a4 35` = `900000000`.
+
+Bu, aynı kutu için iki farklı item ID ile iki ayrı istek gönderildiğini ham bayt düzeyinde doğrular.
+
+### 3. İki gelen eşya alma yanıtı
+
+İlk yanıt:
+
+```text
+26 01 04 58 c6 98 16 07 00 68 d1 01 00 c4 68 0a 00
+```
+
+- Opcode: `0x26`.
+- Sonuç/status baytı: `01`.
+- Slot: `04` = 4.
+- Item ID: `58 c6 98 16` = `379111000`.
+- Miktar: `07 00` = 7.
+- Total gold: `68 d1 01 00` (little-endian uint32) = `119144`.
+- Bundle ID: `c4 68 0a 00` = `682180`.
+- Uzunluk: 17 bayt.
+
+İkinci yanıt:
+
+```text
+26 01 ff 00 e9 a4 35 b3 02 1b d4 01 00 c4 68 0a 00
+```
+
+- Opcode: `0x26`.
+- Sonuç/status baytı: `01`.
+- Slot: `ff` = 255.
+- Item ID: `00 e9 a4 35` = `900000000`.
+- Miktar: `b3 02` = 691.
+- Total gold: `1b d4 01 00` (little-endian uint32) = `119835`.
+- Bundle ID: `c4 68 0a 00` = `682180`.
+- Uzunluk: 17 bayt.
+
+İki yanıt da önceki `item_get_result` log kayıtlarıyla alan alan eşleşir.
+
+### 4. Önemli miktar farkı korundu
+
+Bundle içerik yanıtında `379111000` için miktar `1`; item alma yanıtında aynı item ID için miktar `7` olarak gözlenmiştir. Ham paketler bu farkın parser kaynaklı olmadığını gösterir: `01 00` değeri içerik yanıtında, `07 00` değeri ayrı item alma yanıtındadır. Ancak neden 1'den 7'ye dönüştüğü veya bu alanların farklı semantik taşıyıp taşımadığı henüz bilinmiyor; yorum eklenmemiştir.
+
+### 5. Güncellenmiş kesin bulgular
+
+- Kutu `682180` için giden `0x24` isteği ve gelen `0x24` içerik yanıtı ham baytlarla doğrulandı.
+- Gelen içerik yanıtında iki slotun item ID ve miktarları doğrudan çözüldü.
+- Aynı kutu için iki giden `0x26` isteği, her birinin bundle ID ve item ID alanlarıyla doğrulandı.
+- İki gelen `0x26` yanıtının status, slot, item ID, amount, total_gold ve bundle ID alanları parser kayıtlarıyla birebir eşleşti.
+- `status=0x01` uygulamanın mevcut parser/UI mantığında alınmış eşya sonucu olarak ele alınıyor; bağımsız protokol spesifikasyonu veya sunucu kaynak kodu ile ayrıca doğrulanmış değildir.
+- `slot=255` değerinin Gold için özel slot anlamı henüz bağımsız olarak kanıtlanmamıştır.
+- `379111000` miktarının içerik yanıtında 1, alma yanıtında 7 olması gerçek iki ayrı ham yanıtta da mevcuttur; nedeni açık kalmıştır.
+
+### 6. Sıradaki adım
+
+Bir sonraki inceleme, bu ham paket alanlarını tekrar çözmek değil; kaynak kodda item ID `379111000` için miktar farkının nerede oluşabileceğini ve status/slot semantiğinin nasıl kullanıldığını hedefli incelemektir. Öncelik:
+1. Oyun istemcisinin `0x24` bundle içerik yanıtını UI/envanter verisine nasıl aktardığını incelemek.
+2. `0x26` item alma yanıtındaki amount alanının envanter güncellemesinde nasıl kullanıldığını izlemek.
+3. `379111000` için içerik amount=1 ve sonuç amount=7 değerlerinin iki farklı alan/iş kuralı olup olmadığını belirlemek.
+4. `status=1` ve `slot=255` anlamlarını istemci kaynak kodundaki dallanma ve kullanım yerlerinden doğrulamak.
+
+Önceki aşamalarda kanıtlanan WASM→JS→WebSocket gönderim hattı yeniden incelenmeyecek. Bu aşamanın katkısı, loot/kutu protokolünün `0x24` ve `0x26` alanlarını ham paketlerden parser çıktısına kadar çapraz doğrulamaktır.
