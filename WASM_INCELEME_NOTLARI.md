@@ -1097,3 +1097,88 @@ Dolayısıyla bu tek çağrıda uygulamanın native `WebSocket.send()` metoduna 
 4. **Kapsamı genişletme:** Loot/chest ile ilgili gerçek bir işlem sırasında oluşan ilgili gönderimleri yakalayıp birden fazla örnek arasında ortak ve değişen alanları karşılaştırmak.
 
 **Mevcut hedef durumu:** WASM → Godot JS wrapper → socket helper → native WebSocket.send hattı, tek bir gerçek çağrı için uçtan uca doğrulandı. Payload'ın Base64 çözümünden sonraki 9 baytı biliniyor. Ancak bu payload'ın WASM belleğindeki kaynak adresi/uzunluğu, oyun protokolündeki anlamı ve hedef loot/chest eylemine ait olup olmadığı henüz çözülmedi. Bu nedenle taşıma yolunu bulma hedefinde önemli ilerleme var; oyun komutunu güvenilir biçimde tanımlama ve istemciye ait normal stateful send yoluyla entegre etme hedefi henüz tamamlanmış değil.
+
+## Dokuzuncu aşama — Loot/kutu akışı ve eşya alma sonuçlarının runtime doğrulaması
+
+- İnceleme tarihi: 2026-12-08.
+- Kanıt kaynağı: Kullanıcının KO_Tracker çalışma zamanında oluşturduğu `loot_packet_log.txt` kayıtları ve PowerShell ile çıkarılan olay özetleri.
+- Bu bölüm yalnızca gözlenen altı kutu akışını kaydeder; sonuç kodlarının semantiği kaynak kodla doğrulanmadıkça başarı/hata anlamı yüklenmemiştir.
+
+### 1. Olay sayımları
+
+Toplam günlük kayıt sayısı: 10.569.
+
+| Olay türü | Sayı |
+|---|---:|
+| `key_received` | 1 |
+| `myinfo` | 1 |
+| `magic_process` | 260 |
+| `movement` | 19 |
+| `target_hp` | 14 |
+| `loot_drop` | 6 |
+| `bundle_open_request` | 6 |
+| `bundle_contents` | 6 |
+| `item_get_request` | 7 |
+| `item_get_result` | 7 |
+
+Altı `loot_drop` olayının bundle ID değerleri sırasıyla 682139, 682147, 682156, 682162, 682171 ve 682180'dir. Her biri için bir `bundle_open_request` ve bir `bundle_contents` olayı kaydedilmiştir.
+
+### 2. Kutu içerikleri
+
+Altı `bundle_contents` kaydının tümünde `result=0` gözlenmiştir. İçerik slotları:
+
+| Bundle ID | Slot | Item ID | Amount |
+|---:|---:|---:|---:|
+| 682139 | 0 | 900000000 | 744 |
+| 682147 | 0 | 900000000 | 677 |
+| 682156 | 0 | 900000000 | 528 |
+| 682162 | 0 | 900000000 | 617 |
+| 682171 | 0 | 900000000 | 602 |
+| 682180 | 0 | 900000000 | 691 |
+| 682180 | 1 | 379111000 | 1 |
+
+Bu gözlemde altı kutunun beşinde tek slot, son kutuda iki slot vardır. `900000000` item ID'si önceki analizde Gold olarak sınıflandırılmıştır. Altı içerik yanıtındaki Gold miktarlarının toplamı 3.859'dur.
+
+### 3. Eşya alma istekleri ve sonuçları
+
+Günlükte 7 `item_get_request` ve 7 `item_get_result` olayı vardır. İstek/sonuç eşleşmeleri bundle ID ve item ID üzerinden:
+
+| Bundle ID | İstenen Item ID | Result kaydı: slot | Result kaydı: amount | Result kaydı: total_gold |
+|---:|---:|---:|---:|---:|
+| 682139 | 900000000 | 255 | 744 | 116720 |
+| 682147 | 900000000 | 255 | 677 | 117397 |
+| 682156 | 900000000 | 255 | 528 | 117925 |
+| 682162 | 900000000 | 255 | 617 | 118542 |
+| 682171 | 900000000 | 255 | 602 | 119144 |
+| 682180 | 379111000 | 4 | 7 | 119144 |
+| 682180 | 900000000 | 255 | 691 | 119835 |
+
+Her `item_get_result` kaydında `result=1` gözlenmiştir. Bu rapor aşamasında `result=1` değerinin başarı anlamına geldiği henüz kaynak koddan doğrulanmamıştır; yalnızca ham gözlem olarak kaydedilmiştir.
+
+### 4. Dikkat edilmesi gereken veri farkı
+
+Bundle 682180 için `bundle_contents` slot 1 kaydında `item_id=379111000, amount=1` görülürken, aynı item ID için `item_get_result` kaydında `slot=4, amount=7` görülmüştür. Bu iki miktar farklıdır. Bunun protokol semantiği, miktar dönüşümü veya parser alan eşlemesi olup olmadığı mevcut kayıtlarla belirlenemez; fark korunmalı ve ayrıca incelenmelidir.
+
+Ayrıca Gold alma sonuçlarında `slot=255` gözlenmiştir. Bu değer özel Gold slotu olabilir, ancak anlamı henüz kaynak kodla doğrulanmadığından kesin sınıflandırma yapılmamıştır.
+
+### 5. Kesinleşenler ve açık sorular
+
+**Gözlemle kesinleşenler:**
+- Altı kutu için düşme, açma isteği ve içerik yanıtı ayrı olaylar halinde kaydedilmiştir.
+- Altı içerik yanıtının her birinde `result=0` vardır.
+- Beş kutuda bir içerik slotu, bir kutuda iki içerik slotu raporlanmıştır.
+- Yedi eşya alma isteğinin yedi sonucu vardır.
+- Son kutu için iki ayrı item alma isteği ve iki ayrı sonuç kaydı vardır.
+- `item_get_request` kayıtları `bundle_id` ve `item_id` alanlarını; `item_get_result` kayıtları ayrıca `result`, `slot`, `amount` ve `total_gold` alanlarını içerir.
+
+**Henüz doğrulanmayanlar:**
+- `bundle_contents.result=0` ve `item_get_result.result=1` değerlerinin protokoldeki kesin anlamı.
+- `slot=255` değerinin Gold için özel slot anlamına gelip gelmediği.
+- Bundle 682180 içeriğindeki amount 1 ile alma sonucundaki amount 7 farkının nedeni.
+- `total_gold` alanının tüm sonuçlarda hangi güncelleme/raporlama semantiğiyle üretildiği.
+- Olayların doğru ayrıştırılmış olması dışında, bu logların ham paket baytlarıyla bire bir alan eşlemesi bu aşamada yeniden kanıtlanmış değildir.
+
+### 6. Sıradaki inceleme
+
+Öncelik, mevcut parser ve protokol okuma kodunda `item_get_result` için `result`, `slot`, `amount`, `total_gold` alanlarının nereden ve hangi sırayla okunduğunu incelemek; ardından `result=1` ve `slot=255` semantiğini kaynak/ham paket örneğiyle doğrulamaktır. Aynı incelemede `bundle_contents` slot 1 amount 1 ile `item_get_result` amount 7 farkının parser hatası mı yoksa sunucu yanıtı farkı mı olduğu ayrıştırılmalıdır.
+
