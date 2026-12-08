@@ -1683,3 +1683,16 @@ Bir sonraki hedef KO_HUB.session nesnesinin sınırlı yüzeyini çıkarmaktır.
 - İlk olarak yalnızca e.config üzerindeki sınırlı kendi özellikler ve getModuleConfig fonksiyonunun descriptor/kaynak bilgisi incelenecek. Özellikle bu fonksiyonun runtime modülüne ko dışında hangi referansları eklediği veya sakladığı varsayılmayacak.
 - İkinci olarak e.rtenv üzerinde yalnızca önceden bilinen ve dar kapsamlı runtime yüzeyi (ör. cwrap, HEAPU8, HEAPU32 ve küçük bir Object.keys örneklemi) kontrol edilecek. Büyük runtime nesnesinde Reflect.ownKeys, recursive enumeration veya toplu bellek taraması yapılmayacak.
 - Amaç, WASM export/runtime arayüzünden Godot nesne yaşam alanına giden somut bir erişim noktası bulunup bulunmadığını belirlemek. Bu aşamada henüz GDScript node erişimi veya oyun metodu çağrısı kanıtlanmış değildir.
+
+
+## On beşinci aşama ek kaydı — Engine.config ve Emscripten runtime arayüzü
+
+- İnceleme tarihi: 2026-12-08.
+- Kanıt kaynağı: Kullanıcının canlı sayfada çalıştırdığı sınırlı descriptor ve Object.keys sorgusunun JSON çıktısı.
+- Engine.config kendi özellikleri arasında unloadAfterInit, onPrintError, onPrint, onProgress, canvas, executable, mainPack, locale, canvasResizePolicy, persistentPaths, persistentDrops, experimentalVK, focusCanvas, serviceWorker, gdextensionLibs, fileSizes, emscriptenPoolSize, godotPoolSize, args, onExecute, onExit ve getModuleConfig alanlarını içeriyor.
+- config.getModuleConfig bir fonksiyon. Görünen kaynak başlangıcı, temel config üretildikten sonra instantiateWasm yolunu kontrol eden ve gerektiğinde WebAssembly.instantiateStreaming/fetch kullanan bir katman olduğunu gösteriyor. Bu fonksiyonun oyun nesnesi veya GDScript node referansı döndürdüğüne dair kanıt yok.
+- rtenv üzerinde gözlenen anahtarlar: print, printErr, thisProgram, noExitRuntime, dynamicLibraries, emscriptenPoolSize, instantiateWasm, locateFile, mainScriptUrlOrBlob, ko, wasmMemory, requestAnimationFrame, pauseMainLoop, resumeMainLoop, request_quit, onExit, initConfig, initFS, copyToFS, HEAP8/16/32 ve unsigned varyantları, HEAPF32/F64, HEAP64/HEAPU64, callMain, cwrap, _free, __Z14godot_web_mainiPPc, _main, _malloc, __emwebxr_on_input_event, __emwebxr_on_simple_event, __emscripten_thread_crashed, calledRun ve ctx.
+- Kesin: cwrap fonksiyonu, _malloc, _free, _main, __Z14godot_web_mainiPPc, wasmMemory ve ko alanları runtime üzerinde mevcut.
+- Yorum sınırı: Bu semboller Emscripten/Godot WASM çalışma zamanı ve giriş/yardımcı işlevleriyle uyumludur. Tek başlarına GDScript metodlarını çağırma veya SceneTree/Node erişimi sağlamazlar.
+- Bu sorguda hiçbir runtime fonksiyonu çağrılmadı; oyun eylemi veya ağ gönderimi tetiklenmedi.
+- Sonraki inceleme: Yalnızca seçilmiş runtime fonksiyonlarının descriptor ve kaynak imzasını, cwrap'ın kendi kaynak başlangıcını ve runtime anahtar sayısını kontrol etmek. cwrap ile bilinmeyen fonksiyon adı çağrısı, _main çağrısı veya bellek taraması yapılmayacak. Hedef, export arayüzünün sınırını belirlemek; ardından varsa Godot'un web köprüsü/import-export katmanına yönelmek.
