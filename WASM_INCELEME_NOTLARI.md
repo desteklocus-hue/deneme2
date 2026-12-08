@@ -867,3 +867,120 @@ Bu, JavaScriptObjectImpl::callp → godot_js_wrapper_object_call → obj[method]
 - [Godot 4.5-stable — object.h](https://github.com/godotengine/godot/blob/4.5-stable/core/object/object.h)
 - [Godot 4.5-stable — library_godot_websocket.js](https://github.com/godotengine/godot/blob/4.5-stable/modules/websocket/library_godot_websocket.js)
 - [Godot 4.5-stable — emws_peer.cpp](https://github.com/godotengine/godot/blob/4.5-stable/modules/websocket/emws_peer.cpp)
+
+
+## Yedinci aşama — Variant türü, JS proxy nesnesi ve backing store sınırı
+
+- İnceleme tarihi: 2026-12-08
+- İncelenen kaynak: `index_wat_part_003.wat`, `$f6705` gövdesi (yaklaşık satır 608347; hedefli alınan aralık 608330–608620) ve bu rapordaki altıncı aşama.
+- İnceleme kapsamı yalnızca istenen üç bağlantıdır. Önceden doğrulanmış callback eşlemesi ve Godot JS köprü akışı baştan ele alınmamıştır.
+
+### 1. Variant tür kodunun okunduğu yer kesinleşti
+
+`$f6705` başındaki WAT dizisi:
+
+```wat
+local.get $p0
+local.get $p1
+i32.const 2
+i32.shl
+i32.add
+i32.load
+local.tee $p0
+i32.load
+local.tee $p1
+i32.const 1
+i32.sub
+br_table $B5 $B4 $B3 $B2 $B1
+```
+
+- `p0 + (p1 * 4)` adresinden 32 bit Variant işaretçisi okunur.
+- Bu işaretçinin gösterdiği Variant yapısının ilk 32 bit alanı okunur; okunan değer tür kodudur.
+- Tür kodundan 1 çıkarılarak `br_table` dallanmasına girilir.
+- Gövdenin dalları tür 1 (boolean), 2 (integer), 3 (float) ve 4 (string) için ayrı dönüşüm yapar.
+- Varsayılan dalda tür kodu 24 değilse fonksiyon dönüşüm sonucu olarak tür kodunu/varsayılan exchange değerini döndürür. Tür 24 ise OBJECT yolu işletilir.
+
+**Kesin sonuç:** Variant tür etiketi, seçilen Variant nesnesinin başlangıcındaki ilk `i32` alanıdır. İkinci argümanın türünü belirlemek için runtime'da bu alanın gerçek değerinin okunması yeterlidir; statik WAT yalnızca okuma ve dallanma mekanizmasını kanıtlar.
+
+**Henüz bilinmiyor:** Gerçek `WebSocket.send()` çağrısında `p_pos=1` için okunan tür kodunun 4 mü, 24 mü (veya başka bir kod mu) olduğu. WAT sabit bir tür değeri yüklemiyor; tür kodunu Variant belleğinden okuyor. Bu nedenle gerçek çağrı türü statik incelemeyle belirlenemez.
+
+### 2. Tür 24 dalında JS proxy ID'sine giden yol
+
+WAT'taki OBJECT dalının kritik kısmı:
+
+```wat
+local.get $p1
+i32.const 24
+i32.ne
+br_if $B0
+block $B9
+  local.get $p0
+  i32.load offset=16
+  local.tee $p0
+  i32.eqz
+  br_if $B9
+  local.get $p0
+  i32.const 4815788
+  local.get $p0
+  i32.load
+  i32.load offset=52
+  call_indirect $Uf (type $t4)
+  i32.eqz
+  br_if $B9
+  local.get $p0
+  i64.load32_s offset=164
+  local.set $l6
+end
+local.get $p2
+local.get $l6
+i64.store
+i32.const 24
+local.set $p1
+```
+
+- Variant içindeki Object işaretçisi `offset=16` alanından alınır.
+- Nesnenin vtable'ındaki `offset=52` sanal metodu, `4815788` sınıf işaretçisi argümanıyla çağrılır.
+- Önceki aşamada Godot 4.5-stable kaynak koduyla eşleştirilen semantik, `Object::cast_to<JavaScriptObject>` içindeki `is_class_ptr(JavaScriptObject::get_class_ptr_static())` kontrolüdür.
+- Kontrol başarılıysa nesnenin `offset=164` alanındaki 32 bit değer okunur ve exchange alanına yazılır. Önceki kaynak eşlemesi bu alanı `JavaScriptObjectImpl::_js_id` olarak tanımlar.
+- JS wrapper tarafında tür 24 dönüşümü, bu proxy ID'sini `GodotJSWrapper.get_proxied_value()` üzerinden gerçek JavaScript değerine çözer.
+
+**Kesin sonuç:** Tür 24, doğrudan bir ArrayBuffer veya TypedArray anlamına gelmez. Tür 24 yalnızca Godot `JavaScriptObject` proxy'sini ve onun `_js_id` değerini üretir. Proxy ID'nin gerçek JS değerinin hangi constructor'a ait olduğu WAT içinden okunamaz.
+
+**Henüz bilinmiyor:** Gerçek çağrıda tür 24 dalının çalışıp çalışmadığı; çalışıyorsa `_js_id` değeri ve `get_proxied_value()` sonucunun constructor türü.
+
+### 3. Backing store ve WASM heap ilişkisi
+
+Statik WAT, JavaScript proxy tablosunun çalışma anındaki içeriğini veya `get_proxied_value()` sonucunu içermez. Dolayısıyla aşağıdakiler statik kaynaklardan çıkarılamaz:
+
+- Nesnenin `ArrayBuffer`, `Uint8Array`, başka bir TypedArray, `DataView`, `Blob` veya `string` olması.
+- TypedArray/DataView ise `buffer`, `byteOffset` ve `byteLength` değerleri.
+- ArrayBuffer ise `byteLength`.
+- Nesnenin backing store'unun `Module.HEAPU8.buffer` ile aynı ArrayBuffer olup olmadığı.
+
+Bu nedenle herhangi bir WASM adresi, byte uzunluğu veya heap eşitliği sonucu raporlanmamıştır.
+
+Runtime doğrulaması için, yalnızca `get_proxied_value()` sonucundaki gerçek nesne üzerinde şu alanlar gözlenmelidir:
+
+- `value.constructor?.name`
+- `value instanceof ArrayBuffer`
+- `ArrayBuffer.isView(value)`
+- TypedArray/DataView ise `value.buffer`, `value.byteOffset`, `value.byteLength`
+- ArrayBuffer ise `value.byteLength`
+- `value.buffer === Module.HEAPU8.buffer` (ArrayBuffer nesnesi doğrudan ise `value === Module.HEAPU8.buffer`)
+
+Bu gözlem, nesnenin gerçek proxy çözümlemesinden sonra yapılmalıdır. `p_args` adresi, Variant işaretçisi veya `_js_id` tek başına backing-store adresi/uzunluğu değildir. Ayrıca `buffer === Module.HEAPU8.buffer` eşitliği tek başına TypedArray'ın başlangıç adresini vermez; görünümün `byteOffset` değeri de gereklidir.
+
+### Güncellenmiş kanıt tablosu
+
+| Hedef | Statik olarak kanıtlanan | Runtime gerektiren |
+|---|---|---|
+| Variant türü | Tür kodunun Variant başlangıcındaki ilk `i32` alanından okunduğu; 4 ve 24 dallarının ayrıldığı | Gerçek gönderim çağrısında `p_pos=1` için okunan tür kodu |
+| JS nesnesi | Tür 24 dalının JavaScriptObject sınıf kontrolü yaptığı ve başarılı durumda `_js_id` değerini exchange alanına yazdığı | Gerçek `_js_id`, `get_proxied_value()` sonucu ve constructor türü |
+| Backing store | WAT'ta gerçek JS backing store'a giden adres/uzunluk bağı bulunmadığı | `buffer`, `byteOffset`, `byteLength` ve WASM heap buffer eşitliği |
+
+### Sonuç ve çalışma kuralı
+
+- **Statik olarak çözüldü:** Variant tür alanının yeri ve okuma biçimi; tür 4 ve tür 24 dallarının ayrımı; tür 24'ün JavaScriptObject proxy ID'sine giden yolu.
+- **Runtime ile doğrulanacak:** Gerçek gönderim argümanının türü; varsa proxy ID ve çözümlenen JS nesnesinin constructor türü; backing store alanları ve WASM heap ile ilişkisi.
+- **Bilinmiyor olarak kalacak:** Runtime gözlemi olmadan gerçek gönderim tamponunun adresi, uzunluğu veya heap içindeki konumu.
+- Bu aşamada herhangi bir tahmini adres/uzunluk eklenmemiştir. Önceki aşamalarda belirtilen `p_args` adresleri yalnızca Variant işaretçileri dizisinin adresidir; gönderim byte tamponu olarak yeniden sınıflandırılmamıştır.
