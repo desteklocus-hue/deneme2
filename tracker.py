@@ -97,70 +97,6 @@ def crypt(data, key_bytes):
     return bytes(out)
 
 
-def build_outgoing_frame(payload, packet_counter, transport_header, key_bytes):
-    if len(transport_header) != 9:
-        raise ValueError("Dis baslik 9 bayt olmali")
-
-    if key_bytes is None or len(key_bytes) != 8:
-        raise ValueError("Oturum sifreleme anahtari hazir degil")
-
-    plain = struct.pack("<I", packet_counter & 0xFFFFFFFF) + bytes(payload)
-    crc = (zlib.crc32(plain) ^ 0xFFFFFFFF) & 0xFFFFFFFF
-    plain += struct.pack("<I", crc)
-
-    encrypted = crypt(plain, key_bytes)
-    if len(encrypted) > 65535:
-        raise ValueError("Paket cok buyuk")
-
-    return (
-        bytes(transport_header)
-        + b"\xAA\x55"
-        + struct.pack("<H", len(encrypted))
-        + encrypted
-        + b"\x55\xAA"
-    )
-
-
-def verify_outgoing_frame(frame, key_bytes):
-    """Oyunun kendi gonderdigi bir cerceveyi cozup birebir yeniden uretir.
-
-    Basarisizsa build_outgoing_frame() gercek protokolle uyusmuyor demektir
-    (CRC, sifreleme veya dis baslik) ve sunucu enjekte paketleri yok sayar.
-    Donus: (basarili_mi, aciklama)
-    """
-    try:
-        start = frame.find(b"\xAA\x55")
-        if start != 9:
-            return False, f"dis baslik 9 bayt degil (AA55 konumu={start})"
-
-        frames = extract_frames(frame)
-        if not frames:
-            return False, "cerceve ayrisamadi"
-
-        body = frames[0]
-        plain = crypt(body, key_bytes)
-        if len(plain) < 9:
-            return False, f"cozulen veri cok kisa ({len(plain)} bayt)"
-
-        counter = struct.unpack_from("<I", plain, 0)[0]
-        payload = plain[4:-4]
-        crc_in = struct.unpack_from("<I", plain, len(plain) - 4)[0]
-        crc_calc = (zlib.crc32(plain[:-4]) ^ 0xFFFFFFFF) & 0xFFFFFFFF
-        if crc_in != crc_calc:
-            return False, (
-                f"CRC uyusmuyor: pakette={crc_in:08x} hesaplanan={crc_calc:08x}"
-            )
-
-        original = frame[:start + 4 + len(body) + 2]
-        rebuilt = build_outgoing_frame(payload, counter, frame[:9], key_bytes)
-        if rebuilt != original:
-            return False, "yeniden uretilen cerceve orijinalle ayni degil"
-
-        return True, f"CRC ve yeniden uretim dogru | sayac={counter} | opcode={payload[0] if payload else '-'}"
-    except Exception as exc:
-        return False, f"{type(exc).__name__}: {exc}"
-
-
 # --- protocol/framing.py ---
 def extract_frames(data):
     frames = []
@@ -2388,8 +2324,7 @@ class MainWindow(QMainWindow):
         self.websocket_send_record_count = 0
         self.game_socket_connected = False
         self.game_socket_url = None
-        self._socket_send_actions = {}
-        self._magic_process_sequence = None
+        # Bilerek socket_send komut kuyruğu veya Python paket gönderim durumu yok.
         self.tracker_server.message_received.connect(self.handle_bridge_message)
         self.tracker_server.command_result_received.connect(
             self.handle_bridge_command_result
@@ -2772,16 +2707,15 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.combat_info)
 
         self.magic_process_button = QPushButton(
-            "TEST: 207540 SALDIRI YETENEĞİNİ GÖNDER"
+            "TEST: 207540 (GÖNDERİM ŞİMDİLİK KAPALI)"
         )
         self.magic_process_button.setObjectName("PrimaryButton")
-        self.magic_process_button.clicked.connect(
-            self.dispatch_magic_process_test
-        )
+        self.magic_process_button.setEnabled(False)
         layout.addWidget(self.magic_process_button)
 
         self.magic_process_status = QLabel(
-            "Gönderim için oyun bağlantısı, oturum anahtarı ve hedef bilgisi bekleniyor."
+            "Gönderim kapalı: istemciye ait gerçek yetenek/aksiyon çağrısı "
+            "henüz doğrulanmadı. Paket/frame Python tarafından üretilmez."
         )
         self.magic_process_status.setObjectName("Subtitle")
         self.magic_process_status.setWordWrap(True)
@@ -3107,12 +3041,21 @@ class MainWindow(QMainWindow):
             box.addWidget(info)
 
             if title == "Otomatik Loot":
-                self.auto_loot_checkbox = QCheckBox("Otomatik Loot'u etkinle?tir")
+                self.auto_loot_checkbox = QCheckBox(
+                    "Loot takibini etkinleştir (oyuna gönderim kapalı)"
+                )
                 self.auto_loot_checkbox.setChecked(self.auto_loot_enabled)
                 self.auto_loot_checkbox.toggled.connect(
                     self.set_auto_loot_enabled
                 )
                 box.addWidget(self.auto_loot_checkbox)
+
+                self.auto_loot_status = QLabel(
+                    "Gelen loot olayları izlenir; istemci adına paket gönderilmez."
+                )
+                self.auto_loot_status.setObjectName("Subtitle")
+                self.auto_loot_status.setWordWrap(True)
+                box.addWidget(self.auto_loot_status)
 
             grid.addWidget(card, i // 2, i % 2)
 
@@ -3151,17 +3094,8 @@ class MainWindow(QMainWindow):
 
                         frames = extract_frames(raw)
 
-                        # Teshis: ilk gercek paketlerde cerceve uretimini dogrula.
-                        done = getattr(self, "_frame_selftest_count", 0)
-                        if len(frames) == 1 and done < 20:
-                            self._frame_selftest_count = done + 1
-                            ok, detail = verify_outgoing_frame(raw, key_bytes)
-                            print(
-                                "[FRAME SELFTEST] "
-                                + ("OK" if ok else "BASARISIZ")
-                                + " | " + detail
-                            )
-
+                        # Yalnızca gözlem/çözümleme: Python tarafında giden
+                        # oyun çerçevesi üretimi veya doğrulaması yapılmaz.
                         for body in frames:
                             decoded = crypt(body, key_bytes)
                             if len(decoded) < 9:
@@ -3322,60 +3256,22 @@ class MainWindow(QMainWindow):
         print(f"[HTTP BRIDGE] Tarayiciya ping komutu gonderildi: {command_id}")
 
     def handle_bridge_command_result(self, message):
-        command_id = str(message.get("command_id", ""))
+        """Tarayıcı köprüsünün komut sonucunu kaydeder; gönderim sayacı yönetmez."""
+        if not isinstance(message, dict):
+            return
+
+        command_type = str(message.get("command_type", message.get("type", "unknown")))
         success = bool(message.get("success", message.get("ok", False)))
         detail = message.get("message", message.get("error", ""))
 
-        pending = self._socket_send_actions.pop(command_id, None)
-
-        if pending:
-            kind = pending.get("kind")
-
-            if success:
-                self._outgoing_packet_counter = pending["packet_counter"]
-                label = pending.get("label", "Oyun paketi")
-                print(
-                    f"[WS SEND] Tarayıcı socket.send çağrısını yaptı: "
-                    f"{label} | Sayaç: {pending['packet_counter']}"
-                )
-
-                if kind == "magic_process":
-                    stage = int(pending.get("sequence_stage", 0))
-                    if stage >= 3:
-                        self._magic_process_sequence = None
-                        self.magic_process_status.setText(
-                            "CASTING → FLYING → EFFECTING gönderim çağrıları tamamlandı. "
-                            "Bu sonuç, sunucunun saldırıyı kabul ettiğini tek başına kanıtlamaz."
-                        )
-                    else:
-                        self._dispatch_next_magic_process_stage()
-            else:
-                if kind == "auto_loot":
-                    manager = self.auto_loot_manager
-                    if manager.pending_action:
-                        manager.pending_since = 0
-                elif kind == "magic_process":
-                    self._magic_process_sequence = None
-                    if hasattr(self, "magic_process_status"):
-                        self.magic_process_status.setText(
-                            "MAGIC PROCESS aşama gönderimi başarısız; "
-                            "kalan aşamalar durduruldu: " + str(detail)
-                        )
-                print(f"[WS SEND] Gönderim başarısız: {detail}")
+        print(
+            f"[BRIDGE COMMAND] {command_type} | "
+            f"{'OK' if success else 'HATA'} | {detail}"
+        )
 
         if hasattr(self, "bridge_status"):
-            state = (
-                "GÖNDERİM ÇAĞRISI BAŞARILI"
-                if success else "KOMUT HATASI"
-            )
-            self.bridge_status.setText(
-                f"HTTP köprüsü: {state} | Sonuç: {detail}"
-            )
-
-        print(
-            f"[HTTP BRIDGE] Komut sonucu | ID: {command_id} "
-            f"| Başarılı: {success} | {detail}"
-        )
+            state = "KÖPRÜ KOMUTU TAMAMLANDI" if success else "KÖPRÜ KOMUTU HATASI"
+            self.bridge_status.setText(f"{state} | {command_type}: {detail}")
 
     def set_auto_loot_enabled(self, enabled):
         self.auto_loot_enabled = bool(enabled)
@@ -3384,242 +3280,33 @@ class MainWindow(QMainWindow):
         self.update_auto_loot_panel()
 
     def dispatch_magic_process_test(self):
-        """207540 yeteneğinin gözlenen CASTING -> FLYING -> EFFECTING akışını başlatır."""
-        if not self.game_socket_connected:
-            self.magic_process_status.setText("Gönderilemedi: oyun WebSocket bağlantısı yok.")
-            return
-
-        connections = getattr(self, "game_socket_connections", {})
-        if not connections:
-            self.magic_process_status.setText("Gönderilemedi: aktif oyun soketi bulunamadı.")
-            return
-
-        if self._socket_send_actions or self._magic_process_sequence:
+        """Gönderim, istemciye ait gerçek eylem API'si kanıtlanana kadar kapalıdır."""
+        if hasattr(self, "magic_process_status"):
             self.magic_process_status.setText(
-                "Gönderilemedi: başka bir gönderim veya MAGIC PROCESS dizisi devam ediyor."
+                "GÖNDERİM KAPALI: Tracker henüz oyun istemcisinin gerçek "
+                "yetenek/aksiyon API'sine bağlı değil. Ham WebSocket paketi "
+                "üretmek veya oturum sayacını taklit etmek güvenli değildir."
             )
-            return
-
-        analyzer = getattr(self, "live_analyzer", None)
-        character = getattr(analyzer, "character", {})
-        target = getattr(getattr(analyzer, "target_tracker", None), "current", None)
-        source_id = character.get("id") if isinstance(character, dict) else None
-        target_id = target.get("id") if isinstance(target, dict) else None
-
-        if source_id is None:
-            self.magic_process_status.setText("Gönderilemedi: karakter ID'si henüz alınmadı.")
-            return
-        if target_id is None:
-            self.magic_process_status.setText(
-                "Gönderilemedi: önce oyunda bir hedef seçip hedef bilgisinin yakalanmasını bekle."
-            )
-            return
-
-        self._magic_process_sequence = {
-            "skill_id": 207540,
-            "source_id": int(source_id),
-            "target_id": int(target_id),
-            "socket_id": next(reversed(connections)),
-            "stages": [1, 2, 3],
-        }
         print(
-            "[MAGIC PROCESS] Gözlenen aşama dizisi başlatıldı | "
-            f"Skill: 207540 | Source: {source_id} | Target: {target_id} | "
-            "Aşamalar: CASTING -> FLYING -> EFFECTING"
+            "[CLIENT ACTION] MAGIC PROCESS isteği durduruldu: "
+            "istemciye ait eylem çağrısı henüz doğrulanmadı."
         )
-        self._dispatch_next_magic_process_stage()
-
-    def _dispatch_next_magic_process_stage(self):
-        """Sıradaki MAGIC PROCESS aşamasını önceki socket.send sonucu geldikten sonra yollar."""
-        sequence = self._magic_process_sequence
-        if not sequence or self._socket_send_actions:
-            return
-
-        if not sequence["stages"]:
-            self._magic_process_sequence = None
-            return
-
-        analyzer = getattr(self, "live_analyzer", None)
-        key_bytes = getattr(analyzer, "key_bytes", None)
-        header = getattr(self, "_outgoing_transport_header", None)
-        last_counter = getattr(self, "_outgoing_packet_counter", None)
-        seen_at = getattr(self, "_outgoing_transport_seen_at", None)
-
-        if key_bytes is None or len(key_bytes) != 8:
-            self._magic_process_sequence = None
-            self.magic_process_status.setText(
-                "Durduruldu: oturum şifreleme anahtarı hazır değil."
-            )
-            return
-        if header is None or len(header) != 9 or last_counter is None or seen_at is None:
-            self._magic_process_sequence = None
-            self.magic_process_status.setText(
-                "Durduruldu: oyun taşıma başlığı/sayacı hazır değil."
-            )
-            return
-
-        stage = int(sequence["stages"].pop(0))
-        stage_names = {1: "CASTING", 2: "FLYING", 3: "EFFECTING"}
-
-        try:
-            game_payload = struct.pack(
-                "<BBIhh6h",
-                0x31,
-                stage,
-                int(sequence["skill_id"]),
-                int(sequence["source_id"]),
-                int(sequence["target_id"]),
-                0, 0, 0, 0, 0, 0
-            )
-
-            if len(game_payload) != 22:
-                raise ValueError(
-                    f"MAGIC PROCESS boyutu 22 yerine {len(game_payload)} bayt"
-                )
-
-            packet_counter = (int(last_counter) + 1) & 0xFFFFFFFF
-            elapsed_ms = int((time.monotonic() - seen_at) * 1000)
-            tick = (
-                int(self._outgoing_transport_tick) + elapsed_ms
-            ) & 0xFFFF
-
-            outgoing_header = bytearray(header)
-            outgoing_header[1:3] = struct.pack("<H", tick)
-
-            frame = build_outgoing_frame(
-                game_payload,
-                packet_counter,
-                bytes(outgoing_header),
-                key_bytes
-            )
-
-            command_id = self.tracker_server.enqueue_command(
-                "socket_send",
-                {
-                    "socket_id": sequence["socket_id"],
-                    "data_base64": base64.b64encode(frame).decode("ascii")
-                }
-            )
-
-            self._socket_send_actions[command_id] = {
-                "kind": "magic_process",
-                "label": (
-                    f"0x31 {stage_names[stage]} | Skill 207540 | "
-                    f"Source {sequence['source_id']} | Target {sequence['target_id']}"
-                ),
-                "packet_counter": packet_counter,
-                "sequence_stage": stage,
-            }
-
-            self.magic_process_status.setText(
-                f"{stage_names[stage]} gönderim kuyruğuna verildi. "
-                f"Aşama: {stage}/3 | Sayaç: {packet_counter} | Çerçeve: {len(frame)} bayt"
-            )
-            print(
-                f"[MAGIC PROCESS] 0x31 {stage_names[stage]} kuyruğa alındı | "
-                f"Skill: 207540 | Source: {sequence['source_id']} | "
-                f"Target: {sequence['target_id']} | Payload: {game_payload.hex(' ')} | "
-                f"Frame: {len(frame)} bayt | Sayaç: {packet_counter} | Komut: {command_id}"
-            )
-
-        except Exception as exc:
-            self._magic_process_sequence = None
-            self.magic_process_status.setText(
-                "MAGIC PROCESS hazırlama hatası; kalan aşamalar durduruldu: " + str(exc)
-            )
-            print("[MAGIC PROCESS] Hazırlama hatası:", exc)
 
     def dispatch_auto_loot_action(self):
-        if not self.auto_loot_enabled or not self.game_socket_connected:
+        """Loot olaylarını izler; istemci API'si olmadan ağ gönderimi yapmaz.
+
+        AutoLootManager gelen loot/bundle/item_get olaylarından durum üretmeye
+        devam eder. Eylem kuyruğunu tüketmek veya Python'dan socket_send
+        göndermek burada özellikle yapılmaz.
+        """
+        if not self.auto_loot_enabled:
             return
 
-        connections = getattr(self, "game_socket_connections", {})
-        if not connections:
-            return
-
-        header = getattr(self, "_outgoing_transport_header", None)
-        last_counter = getattr(self, "_outgoing_packet_counter", None)
-        seen_at = getattr(self, "_outgoing_transport_seen_at", None)
-
-        analyzer = getattr(self, "live_analyzer", None)
-        key_bytes = getattr(analyzer, "key_bytes", None)
-
-        # Oturum verileri hazır değilken loot işlemini pending durumuna alma.
-        if header is None or last_counter is None or seen_at is None:
-            return
-        if key_bytes is None or len(key_bytes) != 8 or len(header) != 9:
-            return
-
-        # Aynı anda yalnızca bir socket_send komutu beklet.
-        if self._socket_send_actions:
-            return
-
-        action = self.auto_loot_manager.next_action()
-        if not action:
-            return
-
-        try:
-            if action["type"] == "open_bundle":
-                game_payload = (
-                    b"\x24"
-                    + struct.pack("<I", int(action["bundle_id"]))
-                )
-            elif action["type"] == "get_item":
-                game_payload = (
-                    b"\x26"
-                    + struct.pack("<I", int(action["bundle_id"]))
-                    + struct.pack("<I", int(action["item_id"]))
-                )
-            else:
-                print("[AUTO LOOT] Bilinmeyen işlem:", action)
-                return
-
-            packet_counter = (int(last_counter) + 1) & 0xFFFFFFFF
-
-            elapsed_ms = int((time.monotonic() - seen_at) * 1000)
-            tick = (
-                int(self._outgoing_transport_tick) + elapsed_ms
-            ) & 0xFFFF
-
-            outgoing_header = bytearray(header)
-            outgoing_header[1:3] = struct.pack("<H", tick)
-
-            frame = build_outgoing_frame(
-                game_payload,
-                packet_counter,
-                bytes(outgoing_header),
-                key_bytes
+        if hasattr(self, "auto_loot_status"):
+            self.auto_loot_status.setText(
+                "Loot algılama açık. Otomatik açma/toplama gönderimi kapalı; "
+                "istemciye ait gerçek oyun eylemi bağlantısı henüz doğrulanmadı."
             )
-
-            socket_id = next(reversed(connections))
-            data_b64 = base64.b64encode(frame).decode("ascii")
-
-            command_id = self.tracker_server.enqueue_command(
-                "socket_send",
-                {
-                    "socket_id": socket_id,
-                    "data_base64": data_b64
-                }
-            )
-
-            # Sayaç yalnızca tarayıcıdan komut sonucu geldiğinde ilerletilir.
-            self._socket_send_actions[command_id] = {
-                "kind": "auto_loot",
-                "label": str(action),
-                "action": dict(action),
-                "packet_counter": packet_counter,
-            }
-
-            print(
-                "[AUTO LOOT] Gönderim komutu kuyruğa alındı: "
-                f"{action} | Komut: {command_id} "
-                f"| Sayaç: {packet_counter} | Çerçeve: {len(frame)} bayt"
-            )
-
-        except Exception as exc:
-            print("[AUTO LOOT] Gönderim hazırlama hatası:", exc)
-            if self.auto_loot_manager.pending_action:
-                self.auto_loot_manager.pending_since = 0
 
     def closeEvent(self, event):
         print("[KO_TRACKER] Kapatma islemi baslatildi.")
