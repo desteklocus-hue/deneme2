@@ -732,3 +732,59 @@ WebSocket.send
 ### Sonraki inceleme noktası
 
 Önce `$f6705` gövdesi incelenmeli. Bu fonksiyonun `p_args` içindeki ikinci Variant'ı nasıl açtığı ve `call_indirect` ile hangi dönüşüm fonksiyonunu çağırdığı belirlenmeli. Ardından callback 458 eşlemesi, Variant payload'ı ve `_godot_js_websocket_send(p_buf, p_buf_len)` parametreleri tek bir kanıt zincirinde birleştirilmeli. Bu adımlar tamamlanana kadar gerçek tampon adresi/uzunluğu bilinmiyor olarak kalmalıdır.
+
+
+## Beşinci aşama — Callback 458'in fonksiyon tablosu eşlemesi
+
+- İnceleme tarihi: 2026-12-08
+- İncelenen kaynaklar: `index_wat_part_003.wat` (tam dosya; `$f6705` gövdesi) ve `index_wat_part_021.wat` (tam dosya; `$e0` element/fonksiyon tablosu).
+- Önceki aşamadaki öncelikli soru olan callback ID `458`'in WASM fonksiyon karşılığı çözüldü.
+
+### Kesin eşleme: tablo indeksi 458 → `$f6705`
+
+- `index_wat_part_021.wat` içinde `(elem $e0 (i32.const 1) func ...)` element segmenti bulundu.
+- Segmentin başlangıç tablo indeksi 1'dir. Segmentteki fonksiyon sıralaması sayıldığında `$f6705`, doğrudan tablo indeksi **458** konumundadır.
+- Böylece `$f56560` tarafından `$a.Af` çağrısına beşinci argüman olarak verilen callback ID `458`, WASM tablo girdisi `$f6705` ile eşleşir.
+- `$f6705` imzası: dört `i32` parametre ve `i32` dönüş değeri (`$t10`).
+- Bu eşleme, yalnızca fonksiyon adına benzerlikten çıkarılmadı; WAT element segmentindeki gerçek sıralama ve başlangıç indeksi üzerinden hesaplandı.
+
+### `$f6705` Variant dönüştürme davranışı
+
+Fonksiyonun başlangıcında:
+
+```wat
+local.get $p0
+local.get $p1
+i32.const 2
+i32.shl
+i32.add
+i32.load
+local.tee $p0
+i32.load
+local.tee $p1
+i32.const 1
+i32.sub
+br_table $B5 $B4 $B3 $B2 $B1
+```
+
+- `$p1` indeksi, `$p0` taban adresinden 4 byte'lık adımla bir Variant işaretçisi seçmek için kullanılır.
+- Seçilen işaretçinin gösterdiği yapının ilk `i32` alanı okunur ve tür ayrımına sokulur.
+- Gövdedeki açık dallar tür 1, 2, 3 ve 4 için ayrı dönüşüm uygular: boolean, integer, float ve string.
+- Tür 4 dalında `$f442` ve `$f576` çağrılarıyla metin/string oluşturma yolu görülür.
+- Diğer türlerde varsayılan dala gidilir. Bu dalda tür 24 için nesne alanı okunur ve nesnenin sanal fonksiyon tablosundaki offset 52 üzerinden `call_indirect` yapılır; ardından nesne içindeki offset 164 alanı okunur.
+- Bu davranış, `$f6705`'in argüman dizisinden seçilen Variant'ı türüne göre dönüştüren callback olduğunu destekler.
+
+### Sınırlar ve henüz bilinmeyenler
+
+- **Kesin:** Callback ID 458'in tablo indeksi 458'deki fonksiyon karşılığı `$f6705)'tir.
+- **Kesin:** `$f6705`, `$p0) taban adresi ve `$p1) indeksini kullanarak Variant işaretçisi seçer; Variant tür alanını okuyup tür bazlı dallanır.
+- **Kesin:** String dalı ve tür 24 nesne dalı WAT gövdesinde açıkça görülür.
+- **Henüz bilinmiyor:** `WebSocket.send()` çağrısındaki ikinci argümanın çalışma anındaki gerçek Variant türü; tür 24 dalında çağrılan somut sanal fonksiyon hedefi; dönüştürülmüş JS değerinin byte tamponuna veya string'e dönüşümünün sonraki aşaması; `_godot_js_websocket_send` için `p_buf` ve `p_buf_len`.
+- `$f6705)'in tür dalları tek başına ikinci argümanın kesinlikle String, PackedByteArray veya başka bir tür olduğunu kanıtlamaz. Özellikle çalışma anında hangi dalın çalıştığına dair veri olmadan bu konuda sonuç yazılmamalıdır.
+- `11312504) hâlâ yalnızca `p_args` adresidir; gerçek gönderim tamponu olarak sınıflandırılmaz.
+
+### Sonraki hedef
+
+1. `$f6705)'in dört parametresinin çağrı anındaki anlamını, özellikle `$p2) ve `$p3)'ün çıktı/değer alanlarını, callback çağrı sözleşmesi üzerinden kesinleştir.
+2. İkinci Variant'ın tür alanını ve payload alanını izle; tür 24 dalı çalışıyorsa vtable offset 52'deki gerçek fonksiyon indeksini ve hedefini çöz.
+3. Callback'in ürettiği JavaScript değerini `_godot_js_websocket_send)'e kadar izle. Aradaki JS wrapper dönüşümünü ve son `p_buf`/`p_buf_len` değerlerini bağlamadan gerçek gönderim tamponu adresi/uzunluğu açıklanmış sayılmaz.
