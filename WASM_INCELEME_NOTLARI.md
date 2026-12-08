@@ -1581,6 +1581,13 @@ session nesnesi KO_HUB üzerinde mevcut. Önceki __KO_CAPTURED__ nesnesinde ayn�
 
 ### 5. Sonraki hedef
 
+### 5.1. Sınırlı hub/session enumerasyonu sonucu
+
+- Kullanıcı, yukarıdaki sınırlı `describe()` sorgusunu çalıştırdı.
+- Konsol çıktısı `hub: Array(14)` ve `session: Array(6)` olarak geldi. Bu, `Object.keys(KO_HUB)` için 14, `Object.keys(KO_HUB.session)` için 6 özelliğin bulunduğunu gösterir.
+- Chrome konsolu dizilerin elemanlarını kapalı gösterdiği için özellik adları, türleri ve fonksiyon kaynakları henüz okunmuş değildir. Dolayısıyla bu aşamada session metotlarının adları veya görevleri hakkında çıkarım yapılmayacaktır.
+- Sonraki adım yalnızca bu iki küçük diziyi `JSON.stringify(..., null, 2)` ile metin olarak açmaktır; `rtenv` taraması yapılmayacaktır.
+
 Bir sonraki hedef KO_HUB.session nesnesinin sınırlı yüzeyini çıkarmaktır. Bunun için hazırlanan son sorgu henüz kullanıcı tarafından çalıştırılıp sonucu paylaşılmadı. Çıktı gelmeden session altındaki metotların adları veya işlevleri hakkında sonuç çıkarılmayacak.
 
 ~~~javascript
