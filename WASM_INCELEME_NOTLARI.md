@@ -1304,3 +1304,89 @@ Bir sonraki inceleme, bu ham paket alanlarını tekrar çözmek değil; kaynak k
 4. `status=1` ve `slot=255` anlamlarını istemci kaynak kodundaki dallanma ve kullanım yerlerinden doğrulamak.
 
 Önceki aşamalarda kanıtlanan WASM→JS→WebSocket gönderim hattı yeniden incelenmeyecek. Bu aşamanın katkısı, loot/kutu protokolünün `0x24` ve `0x26` alanlarını ham paketlerden parser çıktısına kadar çapraz doğrulamaktır.
+
+## On birinci aşama — Godot istemcisinde kutu miktarı, alma sonucu ve envanter güncellemesi
+
+- İnceleme tarihi: 2026-12-08.
+- Kanıt kaynağı: Kullanıcının yerel Godot kaynak ağacından paylaştığı `scenes/ingame/ingame.gd` ve `ui/dropped_item_window.gd` kod kesitleri.
+- Kapsam: Kutu 682180 için ham paketlerde görülen `379111000` miktar farkının istemci tarafındaki işlenişi. Bu bölüm sunucu tarafındaki farkın nedenini açıklamaz.
+
+### 1. Opcode yönlendirmesi
+
+`scenes/ingame/ingame.gd:9245–9250` gelen opcode'ları şu fonksiyonlara yönlendirir:
+
+- `Op.WIZ_ITEM_DROP` → `_recv_item_bundle_drop(reader)`
+- `Op.WIZ_BUNDLE_OPEN_REQ` → `_recv_bundle_open(reader)`
+- `Op.WIZ_ITEM_GET` → `_recv_item_get(reader)`
+
+### 2. Kutu içeriği yanıtının işlenmesi
+
+`ingame.gd:20341–20366` içinde `_recv_bundle_open()`:
+
+- Altı slotun her biri için `reader.u32()` ile `item_id`, `reader.i16()` ile `amount` okur.
+- Bilinen eşya için `{"id": item_id, "count": amount, ...}` sözlüğünü oluşturur.
+- Ardından bundle ID ve açılma sonucu alanlarını okur.
+- Yanıt beklenen son kutuya aitse içeriği `_dropped_item_window.open()` fonksiyonuna verir.
+
+`ui/dropped_item_window.gd:89–100` içindeki `open()`, gelen `contents` elemanlarını doğrudan `items` dizisine kopyalar. `_refresh()` ise `KoItemGrid.show_slot()` ve `KoItemGrid.fill_counts()` çağrılarıyla slot ve miktar etiketlerini bu diziden gösterir (`dropped_item_window.gd:191–199`).
+
+Böylece kutu penceresindeki `379111000 × 1` değeri, `0x24` yanıtından okunan miktarın UI verisine aktarılmasıdır; bu aşamada miktarı 7'ye çeviren bir işlem görülmemiştir.
+
+### 3. Eşya alma isteği
+
+`dropped_item_window.gd:204–213` içindeki `request(index)`:
+
+- Seçilen slottan yalnızca `item_id` değerini alır.
+- `item_requested.emit(item_id)` sinyalini üretir.
+
+`ingame.gd:20388–20395` içindeki `send_item_get(item_id)`, `0x26` paketine sırasıyla `bundle_id` ve `item_id` yazar; isteğe miktar alanı koymaz. Bu nedenle istemci isteği, kutu içeriğindeki `amount=1` değerini alma isteğinde ayrıca göndermemektedir.
+
+### 4. Alma yanıtı ve result=1 dalı
+
+`ingame.gd:20407–20421` içindeki `_recv_item_get()`:
+
+- İlk baytı `result` olarak okur.
+- `result` 1, 2 veya 5 ise slot ve item ID alanlarını okur.
+- `result != 2` olduğunda `amount` alanını `i16` olarak okur.
+- Ardından `total_gold` alanını okur ve bundle ID'yi okur.
+
+`result=1` dalında (`ingame.gd:20442–20461`):
+
+- Altın olmayan eşya için `window.answer_take(box, item_id, true)` çağrılır.
+- Eşya görünür/tanınır ve slot indeksi geçerliyse `_add_dropped_to_inventory(slot_index, item_id, amount)` çağrılır.
+- Altın için envanter miktarı bu `amount` alanından değil, `total_gold` değerinden güncellenir.
+
+Bu, `result=1` değerinin **bu istemcinin uygulama mantığında** alınmış eşya dalına girdiğini kanıtlar. Sunucu protokolünün bağımsız bir spesifikasyonu olarak yorumlanmamalıdır.
+
+### 5. Envanter miktarının atanması
+
+`ingame.gd:20524–20538` içindeki `_add_dropped_to_inventory()`:
+
+- Aynı item ID mevcut slotta bulunuyorsa `current["count"] = amount` atamasını yapar.
+- Aksi halde yeni envanter girdisini `{"id": item_id, "count": amount, ...}` ile oluşturur.
+
+Dolayısıyla `0x26` yanıtından okunan `amount=7`, istemci tarafından `1` üzerine eklenmez; envanter slotunun `count` alanına doğrudan atanır.
+
+### 6. Kutu penceresinden kaldırma
+
+`dropped_item_window.gd:146–155` içindeki `answer_take()`, aynı kutu ve item ID için `_requested[index]` işaretli slotu bulur. `taken=true` olduğunda `remove_at(index)` çağırarak pencere slotunu boşaltır. Bu fonksiyon miktar dönüştürmez veya envanter miktarı hesaplamaz.
+
+### 7. 1 → 7 farkı için güncellenmiş sonuç
+
+Bundle 682180 ham paketlerinde:
+
+- `0x24` kutu içerik yanıtı: `379111000` için `amount=1`.
+- `0x26` eşya alma yanıtı: aynı item ID için `amount=7`.
+
+Godot istemci kaynak kodunda bu iki alan farklı amaçlarla kullanılır: `0x24` miktarı kutu penceresinin slot verisine aktarılır; `0x26` miktarı ise envanter `count` alanına atanır. İstek paketi yalnızca bundle ID ve item ID taşır. İncelenen istemci kodunda `1` değerini `7` yapan bir dönüşüm veya toplama işlemi bulunmamıştır.
+
+**Kesin sonuç:** Miktar farkı iki ayrı gelen ham pakette zaten mevcuttur ve istemci bu değerleri ayrı akışlarda işler. **Henüz bilinmeyen:** Sunucunun kutu içerik yanıtında neden 1, alma yanıtında neden 7 gönderdiği; alanların oyun sunucusu tarafındaki kesin semantiği.
+
+### 8. İnceleme durumu
+
+- **Tamamlandı:** İstemcide `0x24` kutu içeriği → UI slot/miktar gösterimi akışı.
+- **Tamamlandı:** UI tıklaması → `0x26` isteği (bundle ID + item ID) akışı.
+- **Tamamlandı:** `0x26` `result=1` yanıtı → envanter miktarı ataması akışı.
+- **Tamamlandı:** Kutu penceresindeki slotun başarılı alma yanıtından sonra kaldırılması.
+- **Açık:** `amount=1` ile `amount=7` farkının sunucu tarafındaki nedeni ve `0x24` miktar alanının oyun mantığındaki kesin anlamı.
+- Önceki WASM/WebSocket gönderim köprüsü bulguları bu incelemede yeniden ele alınmamıştır.
