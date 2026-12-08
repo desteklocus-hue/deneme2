@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KO Tracker - Yerel HTTP Koprusu
 // @namespace    KO-Tracker
-// @version      6.3
+// @version      6.4
 // @description  HTTP koprusu, WebSocket yakalama ve WASM cagri zinciri izleme
 // @author       KO Tracker
 // @match        https://play.mykoretro.com/*
@@ -1186,7 +1186,7 @@
 
     page.koTrackerDurum = function () {
         const result = {
-            version: "6.3",
+            version: "6.4",
             bridgeUrl: BASE_URL,
             ready: state.ready,
             lastError: state.lastError,
@@ -1305,6 +1305,6 @@
         }, 500);
     }, 1500);
 
-    console.log("[KO TRACKER] Tampermonkey v6.3 hazır.");
+    console.log("[KO TRACKER] Tampermonkey v6.4 hazır.");
 
 })();
