@@ -1479,3 +1479,53 @@ Bunun sonucu:
 ### 5. Takip için teknik sonuç
 
 Miktar farkını araştırırken yeniden paket yakalamaya veya parser'ı değiştirmeye gerek yok. Mevcut kayıt zaten her iki ham payload'ı içeriyor. İleride Tracker tarafında iyileştirme yapılacaksa, başarılı `item_get_result` olaylarının `amount`, `slot`, `item_id`, `bundle_id` ve `result` alanları ayrı bir sonuç geçmişinde korunmalıdır. Bu, gözlemlenebilirliği artırır; oyun istemcisinin gönderim/oturum akışına müdahale gerektirmez.
+
+
+## On dördüncü aşama — WASM callback 458 ve gerçek WebSocket gönderim argümanlarının kesinleşmiş kaydı
+
+- İnceleme tarihi: 2026-12-08.
+- Kanıt kaynağı: Kullanıcının önceki konuşmalarda paylaştığı Chrome çalışma zamanı debugger gözlemleri. Bu bulgular yeni keşif değildir; daha önce elde edilmiş bulguların raporda tek yerde kalıcı olarak toplanmasıdır.
+- Önemli çalışma kuralı: Bu bölümdeki veriler kullanıcıdan tekrar istenmeyecek; sonraki incelemelerde önce bu rapor kontrol edilecek ve doğrulanmış sonuçlar yeniden sorgulanmayacaktır.
+
+### 1. Callback ve wrapper çağrısı
+
+- WASM callback fonksiyonu: `$f6705`.
+- Callback ID: `458`.
+- Wrapper çağrısı: `obj.send(3, "BNmkAAAAAAAA")`.
+- JavaScript metodu: `send`.
+- WebSocket nesnesi: wrapper'ın `obj` alanındaki nesne.
+- WASM wrapper parametrelerinde `p_argc=2`, `p_args=11309624`, `p_id=5`, `p_convert_callback=458` gözlenmiştir.
+
+### 2. Gerçek Variant argüman türleri
+
+| Argüman | Variant adresi | Tür kodu | Tür |
+|---|---:|---:|---|
+| 0 | `11309432` | `2` | INTEGER |
+| 1 | `11309600` | `4` | STRING |
+
+İkinci argüman OBJECT (24) değildir. Bu çağrı için `_js_id` üzerinden JavaScript nesne proxy çözümlemesi yapılması gerekmemektedir.
+
+### 3. JavaScript argümanları ve socket
+
+- İlk JavaScript argümanı: `3` (socket kimliği).
+- İkinci JavaScript argümanı: `"BNmkAAAAAAAA"` (Base64 metni).
+- Çağrı: `obj.send(3, "BNmkAAAAAAAA")`.
+
+### 4. Base64 çözümleme ve gerçek WebSocket gönderimi
+
+- `fromBase64(text)` ile Base64 metni çözülür.
+- Çözülen veri uzunluğu: **9 bayt**.
+- Çözülen baytlar: `04 D9 A4 00 00 00 00 00 00`.
+- Sonraki gerçek gönderim: `entry.ws.send(...)`.
+
+### 5. Kesinleşen zincir
+
+`$f6705` (callback 458) → iki Variant argümanının JavaScript'e çevrilmesi → `obj.send(3, "BNmkAAAAAAAA")` → `fromBase64(text)` → `04 D9 A4 00 00 00 00 00 00` (9 bayt) → `entry.ws.send(...)`.
+
+### 6. Kanıt sınırı
+
+Bu gözlem, söz konusu WebSocket gönderim örneğinin callback, argüman türleri, socket kimliği, Base64 çözümlemesi ve gerçek WebSocket gönderimine kadar olan bölümünü kesinleştirir. Bu 9 baytlık örneğin loot/kutu komutu olduğu veya belirli bir oyun opcode'una karşılık geldiği bu bulgularla tek başına kanıtlanmış değildir. Ayrıca bu kayıt, 9 baytın WASM belleğinde ilk oluşturulduğu adresi ya da olası oyun-paketi dönüşümünün nerede yapıldığını henüz belirlemez.
+
+### 7. Sonraki konuşmalar için tekrar etmeme kuralı
+
+Bu raporda yukarıda kayıtlı olan callback ID 458, `$f6705`, Variant adresleri/türleri, `obj.send(3, "BNmkAAAAAAAA")`, socket kimliği 3, Base64 çözümleme, 9 baytlık hex veri ve `entry.ws.send(...)` bilgileri kullanıcıdan tekrar istenmeyecektir. Yeni inceleme, yalnızca henüz açık kalan veri kaynağı/dönüşüm noktası veya loot metoduna çalışma zamanı erişim bağlantısı gibi çözülmemiş sorulara odaklanacaktır.
