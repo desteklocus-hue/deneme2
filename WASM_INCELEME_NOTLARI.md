@@ -1529,3 +1529,97 @@ Bu gözlem, söz konusu WebSocket gönderim örneğinin callback, argüman türl
 ### 7. Sonraki konuşmalar için tekrar etmeme kuralı
 
 Bu raporda yukarıda kayıtlı olan callback ID 458, `$f6705`, Variant adresleri/türleri, `obj.send(3, "BNmkAAAAAAAA")`, socket kimliği 3, Base64 çözümleme, 9 baytlık hex veri ve `entry.ws.send(...)` bilgileri kullanıcıdan tekrar istenmeyecektir. Yeni inceleme, yalnızca henüz açık kalan veri kaynağı/dönüşüm noktası veya loot metoduna çalışma zamanı erişim bağlantısı gibi çözülmemiş sorulara odaklanacaktır.
+
+
+
+## On beşinci aşama — Tarayıcıda Engine örneği ve KO_HUB yakalama
+
+- İnceleme tarihi: 2026-12-08.
+- Kanıt kaynağı: Kullanıcının canlı Myko Retro sayfasında Chrome konsolundan aldığı çalışma zamanı çıktıları.
+- Amaç: İstemcinin kendi oyun metotlarına ve oturum nesnelerine erişim sağlayabilecek JavaScript nesne yolunu belirlemek. Bu aşamada oyun komutu veya ağ gönderimi çağrılmadı.
+
+### 1. Engine örneğinin yakalanması
+
+- Sayfa bootstrap kodu, window.Engine sınıfını okuyup global özelliği siliyor ve ardından new Engine(ENGINE_CONFIG) ile gerçek örneği oluşturuyor.
+- document-start aşamasında kurulan geçici Tampermonkey yakalayıcısı, window.Engine atamasını Proxy ile sararak constructor çağrısındaki örneği window.__KO_ENGINE_INSTANCE__ alanında tuttu.
+- ko-hub olayını dinleyen aynı geçici yakalayıcı, olayın detail nesnesini window.__KO_HUB__ alanında tuttu.
+- Kullanıcının son doğrulama çıktısı: engineCaptured=true, runtimeReady=true, hubCaptured=true.
+- Dolayısıyla gerçek Engine örneği, başlatılmış rtenv runtime nesnesi ve KO hub nesnesi çalışma zamanında erişilebilir durumda.
+
+### 2. Runtime arayüzünün sınırlı kontrolü
+
+| Özellik | Sonuç |
+|---|---|
+| typeof rtenv.HEAPU8 | object |
+| typeof rtenv.HEAPU32 | object |
+| typeof rtenv.ccall | undefined |
+| typeof rtenv.cwrap | function |
+| typeof rtenv.getValue | undefined |
+| typeof rtenv.setValue | undefined |
+| typeof rtenv.UTF8ToString | undefined |
+| typeof rtenv.stringToUTF8 | undefined |
+
+Bu sonuçlar Emscripten runtime belleğinin ve cwrap arayüzünün erişilebilir olduğunu gösterir. GDScript metotlarına, SceneTree'ye veya oyun nesnelerine doğrudan erişim sağlandığını kanıtlamaz.
+
+### 3. KO_HUB ve önceki capture nesnesi
+
+| Alan | Sonuç |
+|---|---|
+| typeof KO_HUB.session | object |
+| typeof KO_HUB.send | undefined |
+| typeof window.__KO_CAPTURED__.session | undefined |
+| typeof window.__KO_CAPTURED__.socket | undefined |
+
+session nesnesi KO_HUB üzerinde mevcut. Önceki __KO_CAPTURED__ nesnesinde aynı isimli alan yok; bunlar eşdeğer varsayılmayacak. KO_HUB.send bulunmadı; bu nesne doğrudan oyun paketi gönderme API'si olarak sınıflandırılamaz.
+
+### 4. Güvenli inceleme sınırı
+
+- Reflect.ownKeys(rtenv) ile runtime'ın tüm özelliklerini topluca enumerate etmeye çalışan geniş sorgu RangeError: Too many properties to enumerate hatası verdi.
+- Bu sorgu sonrasında tarayıcı/oyun geçici olarak yanıtsız kaldı.
+- Sonraki sınırlı tür sorgusu başarıyla yanıt verdi.
+- Tekrar etmeme kuralı: Büyük rtenv / Emscripten Module nesnesinde Reflect.ownKeys, derin recursive enumeration veya tüm bellek/runtime taraması yapılmayacak. İnceleme yalnızca küçük ve belirli nesne/alanlarla, sınırlı Object.keys kullanılarak yürütülecek.
+
+### 5. Sonraki hedef
+
+Bir sonraki hedef KO_HUB.session nesnesinin sınırlı yüzeyini çıkarmaktır. Bunun için hazırlanan son sorgu henüz kullanıcı tarafından çalıştırılıp sonucu paylaşılmadı. Çıktı gelmeden session altındaki metotların adları veya işlevleri hakkında sonuç çıkarılmayacak.
+
+~~~javascript
+(() => {
+    const k = window.__KO_HUB__;
+
+    function describe(obj) {
+        if (!obj) return null;
+        try {
+            return Object.keys(obj).slice(0, 40).map(key => {
+                let v;
+                try { v = obj[key]; }
+                catch { return { key, error: "read failed" }; }
+
+                return {
+                    key,
+                    type: typeof v,
+                    constructor: v?.constructor?.name ?? null,
+                    function: typeof v === "function"
+                        ? Function.prototype.toString.call(v).slice(0, 180)
+                        : undefined
+                };
+            });
+        } catch (e) {
+            return { error: String(e) };
+        }
+    }
+
+    return { hub: describe(k), session: describe(k?.session) };
+})();
+~~~
+
+### 6. Mevcut sonuç ve kanıt sınırı
+
+- Kesin: Sayfa bootstrap'ının oluşturduğu gerçek Engine instance yakalandı.
+- Kesin: Engine'in başlatılmış rtenv nesnesi erişilebilir; HEAPU8, HEAPU32 ve cwrap mevcuttur.
+- Kesin: KO_HUB yakalandı ve KO_HUB.session bir nesnedir.
+- Kesin: KO_HUB.send mevcut değildir.
+- Henüz kanıtlanmadı: SceneTree / root node / ingame node / GDScript nesnelerine erişim yolu.
+- Henüz kanıtlanmadı: KO_HUB.session nesnesinin oyun metotlarına erişim sağlayıp sağlamadığı.
+- Henüz kanıtlanmadı: Mevcut oyun API'si üzerinden bir oyun eyleminin istemcinin kendi paket üretim ve gönderim zincirine aktarılması.
+- Bu aşamada istemci kaynak dosyaları değiştirilmedi; KO_Tracker entegrasyonu yapılmadı; ham WebSocket veya doğrudan paket gönderimi denenmedi.
