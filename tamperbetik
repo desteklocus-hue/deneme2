@@ -784,16 +784,18 @@
         let bytes = null;
         let dataType = typeof data;
 
+        const tag = Object.prototype.toString.call(data);
+
         if (typeof data === "string") {
             dataType = "String";
             bytes = new TextEncoder().encode(data);
 
-        } else if (data instanceof ArrayBuffer) {
+        } else if (tag === "[object ArrayBuffer]") {
             dataType = "ArrayBuffer";
             bytes = new Uint8Array(data);
 
         } else if (ArrayBuffer.isView(data)) {
-            dataType = data.constructor.name;
+            dataType = data.constructor?.name || "ArrayBufferView";
 
             bytes = new Uint8Array(
                 data.buffer,
@@ -801,7 +803,7 @@
                 data.byteLength
             );
 
-        } else if (data instanceof Blob) {
+        } else if (tag === "[object Blob]") {
             return {
                 dataType: "Blob",
                 byteLength: data.size,
@@ -954,7 +956,7 @@
                     });
                 }
 
-                if (data instanceof Blob) {
+                if (Object.prototype.toString.call(data) === "[object Blob]") {
                     data.arrayBuffer()
                         .then(function (buffer) {
                             saveRecord(getDataInfo(buffer));
@@ -1030,7 +1032,7 @@
                             });
                         }
 
-                        if (ev.data instanceof Blob) {
+                        if (Object.prototype.toString.call(ev.data) === "[object Blob]") {
                             ev.data.arrayBuffer()
                                 .then(function (buffer) {
                                     saveReceiveRecord(getDataInfo(buffer));
