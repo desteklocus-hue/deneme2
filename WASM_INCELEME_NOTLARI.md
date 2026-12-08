@@ -1869,3 +1869,46 @@ Bir sonraki hedef KO_HUB.session nesnesinin sınırlı yüzeyini çıkarmaktır.
 - $f56560 için artık import imzası, altı parametreli fonksiyon imzası, $f576 sonrası stack alanları, $a.Af dönüşünün kullanımı ve $f8080 çıktı yoluna dair statik gövde bulguları raporda kayıtlıdır.
 - $f56560'ın gönderilecek ham byte buffer'ının pointer/length çiftini doğrudan aldığı henüz kanıtlanmamıştır. Bu yüzden önceki hedef olan “parametrelerden buffer adresi + uzunluğu çıkarma” tamamlandı olarak işaretlenmemelidir.
 - Bir sonraki hedef, $a.Af JavaScript implementasyonunun gerçek kodunu bulup sekiz i32 argümanının hangi sırayla wrapper nesnesi/metodu/argümanları temsil ettiğini çözmek; ardından yalnızca çağrı anında $p3/$p4 ve stack pointer alanlarını gözlemleyerek gerçek byte buffer ile ilişki kurmaktır.
+
+## Yirmi birinci aşama — Canlı Engine yakalamasının rapor düzeltmesi ve oyun nesnesi keşif aracı
+
+- İnceleme tarihi: 2026-12-08.
+- Kaynaklar: 2026-12-08 tarihli canlı tarayıcı oturumunda kullanıcı tarafından doğrulanan `window.__KO_ENGINE_INSTANCE__`, `rtenv` ve `window.__KO_HUB__` yakalama sonuçları; GitHub main dalındaki `tamperbetik` ve `godot_runtime_probe.js` kaynakları.
+
+### 1. Önceki aşamadaki hedef düzeltmesi
+
+- Yirminci aşamanın son maddesinde `$a.Af` JavaScript implementasyonunu bulmak ve sekiz argümanı çözmek sonraki hedef olarak yazılmıştı.
+- Bu hedef, sonraki canlı tarayıcı çalışmasında zaten tamamlandığı için güncel değildir. `$a.Af` implementasyonunu yeniden aramak, sekiz argümanlı wrapper sınırını yeniden keşfetmek veya WAT incelemesini baştan yapmak bu aşamanın hedefi değildir.
+- Bu rapor düzeltmesi, daha sonraki canlı tarayıcı bulgusunu kayda alır; ancak konuşmada daha önce görülmüş çalışma zamanı argüman dökümü bu ekleme sırasında ham konsol çıktısından yeniden doğrulanmadığı için sayısal argüman eşlemesi burada tekrar üretilmemiştir.
+
+### 2. Canlı Engine ve hub yakalaması
+
+- Kullanıcı tarafından çalıştırılan document-start / raw sandbox hook'u ile `window.__KO_ENGINE_INSTANCE__` yakalandı.
+- `__KO_ENGINE_INSTANCE__.rtenv` hazır bulundu; kullanıcı çıktısında runtime nesnesinin 40 own key içerdiği görüldü.
+- `window.__KO_HUB__` de yakalandı.
+- Geniş `Reflect.ownKeys` taraması iç içe nesnelerden birinde `RangeError: Too many properties to enumerate` ile durdu. Bu nedenle tüm runtime nesne ağacının tarandığı veya oyun nesnesinin bulunduğu iddia edilmeyecektir.
+- Önceden doğrulanan `rtenv.ko.socket` ve `socket.send` gözlemi değişmemiştir: bu adaptör alt WebSocket taşıma katmanıdır; tek başına Godot'un üst seviye `Net.send(writer)` / `_conn.send_payload(writer.data)` yolunu temsil etmez.
+
+### 3. Depodaki mevcut userscript'in durumu
+
+- Main dalındaki `tamperbetik` dosyası sürüm 6.4'tür.
+- Bu dosyada `ko-hub` olayının yakalanması, hub fonksiyonlarının sınırlı taranması ve `socket.send` izleme kodu vardır.
+- Dosyada `__KO_ENGINE_INSTANCE__` yakalama veya Godot SceneTree/Node/karakter nesnesine erişim sağlayan bir runtime keşif katmanı bulunmamaktadır.
+- Dolayısıyla canlı Engine yakalamasının tarayıcıda çalışmış olması, bunun mevcut 6.4 userscript'ine entegre edildiği anlamına gelmez.
+
+### 4. Yeni salt-okunur keşif aracı
+
+- `godot_runtime_probe.js` dosyası depoya eklendi.
+- Araç `__KO_ENGINE_INSTANCE__`, `rtenv`, `rtenv.ko`, `rtenv.ko.socket`, `__KO_HUB__` ve erişilebilen session alanlarını sığ seviyede inceler.
+- Alan descriptor'larını okur; getter çalıştırmaz, oyun metodu çağırmaz, oyun durumu değiştirmez ve ağ paketi göndermez.
+- Geniş nesne ağacını özyinelemeli dolaşmaz. Bilinen aday alan adlarını descriptor üzerinden kontrol ederek önceki aşamadaki aşırı enumerasyon hatasını önlemeyi amaçlar.
+- Araç çıktısı henüz canlı tarayıcıdan alınmadığından, bu aşamada SceneTree, root Node, player/character nesnesi veya GDScript çağrı API'si bulunduğu sonucuna varılmamıştır.
+
+### 5. Güncel kesin sonuç ve tek kalan doğrulama
+
+- Kesin: Engine instance, runtime ve KO hub canlı sayfada yakalanabiliyor.
+- Kesin: Runtime nesnesi en az 40 own key içeriyor.
+- Kesin: Depodaki 6.4 userscript bu yeni Engine yakalama akışını içermiyor.
+- Henüz kanıtlanmadı: Runtime/hub içinden çalışan SceneTree/root Node veya karakter nesnesine erişim.
+- Henüz kanıtlanmadı: Bu nesne üzerinden gerçek `Net.send(writer)` ya da `_conn.send_payload(writer.data)` çağrısını güvenli biçimde tetikleyebilen bir JS API.
+- Bir sonraki ve tek gerekli deney, oyun açıkken `godot_runtime_probe.js` içeriğini Chrome DevTools Console'da çalıştırıp `[KO RUNTIME PROBE - READ ONLY]` çıktısını almaktır. Çıktı gelmeden yeni bir paket gönderim yöntemi veya oyun nesnesi varmış gibi raporlanmayacaktır.
