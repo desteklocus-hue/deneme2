@@ -1696,3 +1696,18 @@ Bir sonraki hedef KO_HUB.session nesnesinin sınırlı yüzeyini çıkarmaktır.
 - Yorum sınırı: Bu semboller Emscripten/Godot WASM çalışma zamanı ve giriş/yardımcı işlevleriyle uyumludur. Tek başlarına GDScript metodlarını çağırma veya SceneTree/Node erişimi sağlamazlar.
 - Bu sorguda hiçbir runtime fonksiyonu çağrılmadı; oyun eylemi veya ağ gönderimi tetiklenmedi.
 - Sonraki inceleme: Yalnızca seçilmiş runtime fonksiyonlarının descriptor ve kaynak imzasını, cwrap'ın kendi kaynak başlangıcını ve runtime anahtar sayısını kontrol etmek. cwrap ile bilinmeyen fonksiyon adı çağrısı, _main çağrısı veya bellek taraması yapılmayacak. Hedef, export arayüzünün sınırını belirlemek; ardından varsa Godot'un web köprüsü/import-export katmanına yönelmek.
+
+
+## On beşinci aşama ek kaydı — cwrap ve WASM export fonksiyonlarının sınırı
+
+- İnceleme tarihi: 2026-12-08.
+- Kanıt kaynağı: Kullanıcının canlı sayfada rtenv üzerinde çalıştırdığı sınırlı descriptor/source sorgusu.
+- Runtime üzerinde 40 enumerable own key bulundu. Seçilen alanlardan cwrap, _malloc, _free, _main, __Z14godot_web_mainiPPc, callMain ve request_quit fonksiyon türünde.
+- cwrap kaynak başlangıcı: numeric argümanlar ve numeric return için doğrudan getCFunc(ident) döndürür; diğer tip kombinasyonlarında argümanları ccall(ident, returnType, argTypes, args, opts) yoluna verir. Bu, C/WASM export isimlerini JS tarafından çağırmak için Emscripten sarmalayıcısıdır; tek başına Godot SceneTree veya GDScript metotlarını adlarıyla çağırma API'si değildir.
+- _malloc, _free, _main ve __Z14godot_web_mainiPPc native WASM fonksiyonları olarak gözlendi (Function.prototype.toString çıktısı native code). Bu fonksiyonların varlığı yalnızca ilgili native export/entry point'lerin runtime'a bağlandığını gösterir; GDScript oyun metotlarına doğrudan çağrı yolu kanıtlamaz.
+- callMain kaynak başlangıcı _main girişini çağırıp argv hazırlar. Bu bir program başlatma yoludur; oyun eylemi çağrısı değildir.
+- request_quit kaynak başlangıcı GodotOS.request_quit() çağırır; bu bir kapatma/çıkış API'sidir.
+- ctx alanı WebGL2RenderingContext nesnesidir; oyun node/metot referansı değildir.
+- **Sonuç:** Mevcut rtenv yüzeyinde görünen çağrılabilir işlevler Emscripten bellek/program girişleri ve kapatma işlevleriyle sınırlı. cwrap üzerinden rastgele sembol çağırmak veya _main/callMain'i tekrar çalıştırmak doğru test değildir; oyun durumunu bozabilir. GDScript metoduna erişim henüz bulunmadı.
+- Bu incelemede hiçbir fonksiyon çağrılmadı; oyun eylemi, paket gönderimi veya ağ gönderimi tetiklenmedi.
+- Sonraki araştırma yönü: Emscripten runtime'ın JS import/export sınırında Godot'un JavaScriptBridge veya web platform katmanına ait, oyun nesnesi/Variant/Callable erişimini sağlayan açık bir köprü olup olmadığını kaynak/WAT kanıtıyla incelemek. Var olmayan veya doğrulanmamış C export isimlerini cwrap ile denemeyeceğiz.
