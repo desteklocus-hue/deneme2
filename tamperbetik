@@ -31,6 +31,8 @@
         websocketEvents: 0,
         websocketSendCount: 0,
         websocketSendReports: 0,
+        websocketReceiveCount: 0,
+        websocketReceiveReports: 0,
         socketSendAttempts: 0,
         socketSendSuccess: 0,
         socketSendErrors: 0,
@@ -46,6 +48,7 @@
     let commandPolling = false;
     let pollTimer = null;
     let sendFlushTimer = null;
+    let receiveFlushTimer = null;
     let socketCounter = 0;
 
     const socketIds = new WeakMap();
@@ -355,6 +358,7 @@
         return copy;
     }
     const pendingSendRecords = [];
+    const pendingReceiveRecords = [];
 
     page.koTracker = page.koTracker || {};
 
@@ -871,6 +875,39 @@
         }
     }
 
+    function flushReceiveRecords() {
+        if (!pendingReceiveRecords.length || !state.ready) {
+            return;
+        }
+
+        const records = pendingReceiveRecords.splice(0, 100);
+
+        page.koTrackerMesajGonder({
+            type: "websocket_receive_batch",
+            source: "tampermonkey",
+            count: records.length,
+            records: records,
+            timestamp: Date.now()
+        }, function (error) {
+            if (!error) {
+                state.websocketReceiveReports++;
+            } else {
+                pendingReceiveRecords.unshift(...records);
+            }
+        });
+    }
+
+    function queueReceiveRecord(record) {
+        pendingReceiveRecords.push(record);
+
+        if (pendingReceiveRecords.length > 1000) {
+            pendingReceiveRecords.splice(
+                0,
+                pendingReceiveRecords.length - 1000
+            );
+        }
+    }
+
     // --------------------------------------------------
     // 9. WEBSOCKET SEND HOOK
     // --------------------------------------------------
@@ -897,9 +934,7 @@
                 const timestamp = Date.now();
                 const injectedNow = injecting;
 
-                if (!injectedNow && socketId) {
-                    data = shiftGameFrame(socketId, data);
-                }
+                // Salt gözlem: gerçek oyun verisine dokunulmaz.
                 const stack = new Error(
                     "WebSocket.send trace"
                 ).stack || null;
@@ -978,6 +1013,37 @@
 
                     socket.addEventListener("message", function (ev) {
                         captureServerKey(id, ev.data);
+
+                        const receiveNumber = ++state.websocketReceiveCount;
+                        const timestamp = Date.now();
+
+                        function saveReceiveRecord(info) {
+                            queueReceiveRecord({
+                                timestamp: timestamp,
+                                socket_id: id,
+                                url: String(socket.url || ""),
+                                dataType: info.dataType,
+                                byteLength: info.byteLength,
+                                dataBase64: info.dataBase64 || null,
+                                dataHex: info.dataHex || null,
+                                receiveNumber: receiveNumber
+                            });
+                        }
+
+                        if (ev.data instanceof Blob) {
+                            ev.data.arrayBuffer()
+                                .then(function (buffer) {
+                                    saveReceiveRecord(getDataInfo(buffer));
+                                })
+                                .catch(function (error) {
+                                    console.error(
+                                        "[KO TRACKER] Gelen Blob kayıt hatası:",
+                                        error
+                                    );
+                                });
+                        } else {
+                            saveReceiveRecord(getDataInfo(ev.data));
+                        }
                     });
 
                     reportSocketEvent("websocket_created", socket);
@@ -1215,36 +1281,6 @@
             return;
         }
 
-        if (command.type === "socket_send") {
-            const payload = command.payload || {};
-
-            try {
-                const result = sendThroughGameSocket(
-                    payload.socket_id,
-                    payload.data_base64
-                );
-
-                sendCommandResult(
-                    command,
-                    true,
-                    "Oyun WebSocket'ine paket gönderildi. offset=" +
-                    result.offset + " shift=" + result.shift +
-                    " counter=" + result.counter,
-                    result
-                );
-            } catch (error) {
-                state.socketSendErrors++;
-
-                sendCommandResult(
-                    command,
-                    false,
-                    error.message
-                );
-            }
-
-            return;
-        }
-
         sendCommandResult(
             command,
             false,
@@ -1306,6 +1342,9 @@
             websocketEvents: state.websocketEvents,
             websocketSendCount: state.websocketSendCount,
             websocketSendReports: state.websocketSendReports,
+            websocketReceiveCount: state.websocketReceiveCount,
+            websocketReceiveReports: state.websocketReceiveReports,
+            pendingReceiveRecords: pendingReceiveRecords.length,
             socketSendAttempts: state.socketSendAttempts,
             socketSendSuccess: state.socketSendSuccess,
             socketSendErrors: state.socketSendErrors,
@@ -1374,7 +1413,6 @@
         oku: page.koTrackerMesajlariOku,
         durum: page.koTrackerDurum,
         hooklari: page.koTrackerHooklari,
-        socketGonder: page.koTrackerSocketGonder,
         traceDurum: page.koTrackerTraceDurum
     };
 
@@ -1385,12 +1423,17 @@
     installWebSocketMonitor();
 
     sendFlushTimer = setInterval(flushSendRecords, 250);
+    receiveFlushTimer = setInterval(flushReceiveRecords, 250);
 
     window.addEventListener("pagehide", function () {
         flushSendRecords();
 
         if (sendFlushTimer !== null) {
             clearInterval(sendFlushTimer);
+        }
+
+        if (receiveFlushTimer !== null) {
+            clearInterval(receiveFlushTimer);
         }
 
         if (pollTimer !== null) {
