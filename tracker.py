@@ -3075,115 +3075,62 @@ class MainWindow(QMainWindow):
 
         message_type = str(message.get("type", "unknown"))
 
-        if message_type == "websocket_send_batch":
+        if message_type in ("websocket_send_batch", "websocket_receive_batch"):
             records = message.get("records", [])
+            if not isinstance(records, list):
+                records = []
 
-            # Son giden paketin dis basligini ve paket sayacini takip et.
-            if isinstance(records, list):
-                for record in records:
-                    if not isinstance(record, dict):
-                        continue
-                    try:
-                        raw = base64.b64decode(record.get("dataBase64", ""))
-                        if "/tcp/" not in str(record.get("url", "")):
-                            continue
-                        analyzer = getattr(self, "live_analyzer", None)
-                        key_bytes = getattr(analyzer, "key_bytes", None)
-                        if key_bytes is None:
-                            continue
+            is_incoming = message_type == "websocket_receive_batch"
+            direction = "GELEN" if is_incoming else "GIDEN"
+            log_path = (
+                self.websocket_send_log_path.parent / "ko_websocket_received.jsonl"
+                if is_incoming
+                else self.websocket_send_log_path
+            )
 
-                        frames = extract_frames(raw)
+            valid_records = []
+            for record in records:
+                if not isinstance(record, dict):
+                    continue
+                packet_url = str(record.get("url", ""))
+                payload_b64 = record.get("dataBase64")
+                if "/tcp/" not in packet_url or not payload_b64:
+                    continue
 
-                        # Yalnızca gözlem/çözümleme: Python tarafında giden
-                        # oyun çerçevesi üretimi veya doğrulaması yapılmaz.
-                        for body in frames:
-                            decoded = crypt(body, key_bytes)
-                            if len(decoded) < 9:
-                                continue
-                            self._outgoing_transport_header = raw[:9]
-                            self._outgoing_transport_tick = struct.unpack_from(
-                                "<H", raw, 1
-                            )[0]
-                            self._outgoing_packet_counter = struct.unpack_from(
-                                "<I", decoded, 0
-                            )[0]
-                            self._outgoing_transport_seen_at = time.monotonic()
-                    except Exception as exc:
-                        print("[WS FRAME TRACK] Takip hatasi:", exc)
+                valid_records.append(record)
+                item = {
+                    "url": packet_url,
+                    "direction": direction,
+                    "payload": payload_b64,
+                    "time": record.get("timestamp", ""),
+                    "socket_id": record.get("socket_id"),
+                    "data_type": record.get("dataType"),
+                    "byte_length": record.get("byteLength"),
+                }
 
-            if isinstance(records, list) and records:
+                # Bridge yakalamaları da doğrudan Paket İzleme tablosuna girer.
+                # CaptureService başlatılmamışsa analiz motorunu burada hazırla.
+                if self.live_analyzer is None:
+                    self.live_analyzer = LiveAnalyzer()
+
+                self.add_packet(item)
+
+            if valid_records:
                 try:
-                    self.websocket_send_log_path.parent.mkdir(
-                        parents=True,
-                        exist_ok=True
-                    )
-
-                    with self.websocket_send_log_path.open(
-                        "a",
-                        encoding="utf-8"
-                    ) as log_file:
-                        for record in records:
-                            if isinstance(record, dict):
-                                log_file.write(
-                                    json.dumps(
-                                        record,
-                                        ensure_ascii=False
-                                    ) + "\n"
-                                )
-                                self.websocket_send_record_count += 1
-
+                    log_path.parent.mkdir(parents=True, exist_ok=True)
+                    with log_path.open("a", encoding="utf-8") as log_file:
+                        for record in valid_records:
+                            log_file.write(
+                                json.dumps(record, ensure_ascii=False) + "\\n"
+                            )
                     print(
-                        "[WEBSOCKET LOG] Kaydedilen toplam kayit: "
-                        + str(self.websocket_send_record_count)
+                        f"[WEBSOCKET {direction}] "
+                        f"{len(valid_records)} kayıt işlendi; "
+                        f"toplam tablo paketi: {self.packet_count}"
                     )
-
                 except Exception as exc:
-                    print("[WEBSOCKET LOG] Kayit hatasi:", exc)
-        if message_type == "websocket_send_batch":
-            analyzer = getattr(self, "live_analyzer", None)
+                    print("[WEBSOCKET LOG] Kayıt hatası:", exc)
 
-            if analyzer is None:
-                print("[WS DECODE] LiveAnalyzer hazir degil.")
-            elif analyzer.key_bytes is None:
-                print("[WS DECODE] Sifre anahtari henuz yuklenmedi.")
-            else:
-                decoded_path = self.websocket_send_log_path.parent / "ko_websocket_decoded.jsonl"
-                decoded_total = 0
-
-                for record in records:
-                    if not isinstance(record, dict):
-                        continue
-
-                    payload_b64 = record.get("dataBase64", "")
-                    packet_url = str(record.get("url", ""))
-
-                    if not payload_b64 or "/tcp/" not in packet_url:
-                        continue
-
-                    item = {
-                        "url": packet_url,
-                        "direction": "GIDEN",
-                        "payload": payload_b64,
-                        "time": record.get("timestamp", ""),
-                    }
-
-                    result = analyzer.process(item)
-
-                    if result.get("decoded_packets") or result.get("events") or result.get("errors"):
-                        output = {
-                            "sendNumber": record.get("sendNumber"),
-                            "byteLength": record.get("byteLength"),
-                            "decoded_packets": result.get("decoded_packets", []),
-                            "events": result.get("events", []),
-                            "errors": result.get("errors", []),
-                        }
-
-                        with decoded_path.open("a", encoding="utf-8") as log_file:
-                            log_file.write(json.dumps(output, ensure_ascii=False) + "\n")
-
-                        decoded_total += result.get("decoded_count", 0)
-
-                print("[WS DECODE] Cozulen paket sayisi:", decoded_total)
         source = str(message.get("source", "browser"))
         url = str(message.get("url", ""))
 
