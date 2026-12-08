@@ -984,3 +984,116 @@ Bu gözlem, nesnenin gerçek proxy çözümlemesinden sonra yapılmalıdır. `p_
 - **Runtime ile doğrulanacak:** Gerçek gönderim argümanının türü; varsa proxy ID ve çözümlenen JS nesnesinin constructor türü; backing store alanları ve WASM heap ile ilişkisi.
 - **Bilinmiyor olarak kalacak:** Runtime gözlemi olmadan gerçek gönderim tamponunun adresi, uzunluğu veya heap içindeki konumu.
 - Bu aşamada herhangi bir tahmini adres/uzunluk eklenmemiştir. Önceki aşamalarda belirtilen `p_args` adresleri yalnızca Variant işaretçileri dizisinin adresidir; gönderim byte tamponu olarak yeniden sınıflandırılmamıştır.
+
+
+## Sekizinci aşama — Gerçek WebSocket.send argümanları ve Base64 payload
+
+- İnceleme tarihi: 2026-12-08.
+- Kanıt kaynağı: Kullanıcının Chrome DevTools çalışma zamanı gözlemleri. Debugger, `_godot_js_wrapper_object_call` içinde `const res = obj[method](...args);` satırında durduruldu; aynı çağrı çerçevesinin yerel değişkenleri ve Variant belleği okundu.
+- Bu aşama tek bir gözlemlenmiş gönderim çağrısını belgeliyor; bütün paket/gönderim türlerine genellenmemelidir.
+
+### 1. Çağrı ve Variant türleri
+
+Gözlemlenen wrapper yerel değişkenleri:
+
+| Alan | Değer |
+|---|---:|
+| `method` | `"send"` |
+| `p_argc` | `2` |
+| `p_convert_callback` | `458` |
+| `p_args` | `11309624` |
+| `p_id` | `5` |
+| `p_exchange` | `11309320` |
+| `p_lock` | `11309312` |
+
+`p_args`, iki Variant işaretçisini tutan argüman dizisinin taban adresidir; gönderim payload tamponu değildir. Bellek okuması:
+
+```javascript
+const base = 11309624 >>> 2;
+[0, 1].map(i => {
+    const variantPtr = Module.HEAPU32[base + i];
+    const typeCode = Module.HEAPU32[variantPtr >>> 2];
+    return { argument: i, variantPtr, typeCode };
+});
+```
+
+Çalışma zamanı sonucu:
+
+| Argüman | Variant işaretçisi | Tür kodu | Godot Variant türü |
+|---|---:|---:|---|
+| 0 | `11309432` | `2` | INTEGER |
+| 1 | `11309600` | `4` | STRING |
+
+Bu, bu özel çağrıda ikinci argümanın tür 24 OBJECT olmadığını; tür 4 STRING dalından geçtiğini kesinleştirir. Tür 24 proxy yolu bu çağrının ikinci argümanı için kullanılmamıştır.
+
+### 2. Dönüştürülmüş JavaScript argümanları
+
+Aynı `_godot_js_wrapper_object_call` çerçevesinde `obj[method](...args)` satırından hemen önce okunan yerel `args` dizisi:
+
+| Argüman | Değer | JavaScript türü |
+|---|---|---|
+| 0 | `3` | `number` |
+| 1 | `BNmkAAAAAAAA` | `string` |
+
+Böylece Godot Variant → JavaScript dönüşümünden sonra çağrı şu biçimdedir:
+
+```javascript
+obj.send(3, "BNmkAAAAAAAA")
+```
+
+Önceki bir Console denemesinde başka bir çağrı çerçevesindeki `args` adına erişildiği için `undefined` görülmüştü. Bu sonuç kanıt olarak kullanılmadı. Yukarıdaki değerler doğru wrapper çağrı çerçevesinin `args` yerel değişkeninden alındı.
+
+### 3. Socket gönderim uygulaması ve çözülmüş baytlar
+
+Çalışma zamanında `obj.send` fonksiyonunun kaynak metni incelendi. Gözlenen uygulama:
+
+```javascript
+function (id, text) {
+    var entry = sockets[id];
+    if (entry && entry.ws.readyState === 1) {
+        entry.txAt = performance.now();
+        entry.ws.send(fromBase64(text));
+        if (entry.ws.bufferedAmount > buffered) {
+            buffered = entry.ws.bufferedAmount;
+        }
+    }
+}
+```
+
+Bu nedenle bu çağrıda ilk argüman `3`, `sockets[id]` tablosundan socket girdisini seçmek için kullanılır. İkinci argüman Base64 metnidir; gerçek WebSocket'e verilen değer `fromBase64(text)` sonucudur.
+
+Gözlenen Base64 ve çözümleme:
+
+| Alan | Değer |
+|---|---|
+| Base64 metni | `BNmkAAAAAAAA` |
+| Metin uzunluğu | 12 karakter |
+| Çözülen uzunluk | 9 bayt |
+| Hex baytlar | `04 d9 a4 00 00 00 00 00 00` |
+| Ondalık baytlar | `[4, 217, 164, 0, 0, 0, 0, 0, 0]` |
+
+Dolayısıyla bu tek çağrıda uygulamanın native `WebSocket.send()` metoduna verdiği payload, Base64 çözümünden çıkan 9 baytlık binary veridir. `"BNmkAAAAAAAA"` metninin kendisi WebSocket'e gönderilen payload değildir.
+
+### 4. Kanıt sınırları
+
+**Kesinleşenler:**
+- Bu çağrıda callback 458, `p_pos=0` için INTEGER (2), `p_pos=1` için STRING (4) Variant dönüştürmüştür.
+- Wrapper'ın dönüştürülmüş argümanları `[3, "BNmkAAAAAAAA"]` olmuştur.
+- İncelenen `send(id, text)` uygulaması `sockets[id]` girdisini seçer ve `entry.ws.send(fromBase64(text))` çağırır.
+- Bu örnekte Base64 çözümü 9 bayt üretmiştir: `04 d9 a4 00 00 00 00 00 00`.
+
+**Henüz kanıtlanmayanlar:**
+- `3` değerinin bu uygulamadaki socket tablosu indeksi olmasının ötesinde başka protokol anlamı.
+- Bu 9 baytın oyun protokolündeki opcode/anlamı veya bir loot/chest komutuyla ilişkisi.
+- Bu payload'ın WASM linear memory içindeki kaynak başlangıç adresi ve kaynak uzunluğu. Variant türünün STRING olması, JS tarafında Base64 metni üretildiğini gösterir; fakat string'in oluşturulduğu native byte kaynağının adresini tek başına vermez.
+- Bu tek örneğin tüm WebSocket gönderimlerine genellenebilirliği; farklı çağrılar farklı Variant türleri veya payload biçimleri kullanabilir.
+- Payload'ın hangi şifreleme/çerçeveleme aşamalarından geçtiği. Görülen fonksiyon yalnızca Base64 çözümlemesini ve WebSocket'e aktarımı kanıtlar; Base64 çözme işlemi şifre çözme olarak adlandırılmamalıdır.
+
+### 5. Hedefe kalan işler ve öncelik
+
+1. **Payload kaynağını geriye izleme:** `$f6705` STRING dalında üretilen metnin kaynağını, Variant string verisi ve `$f442`/`$f576` dönüşümleri üzerinden çağıran WASM koduna bağlamak; mümkünse orijinal byte dizisi/adres/uzunluğu belirlemek.
+2. **Protokol anlamı:** 9 baytlık çözülmüş payload'ı oyun içi eylem ve inbound/outbound kayıtlarıyla eşleştirerek opcode/alan anlamını doğrulamak. Yalnızca ilk bayt veya tek örnek üzerinden isim vermemek.
+3. **İstemciye ait taşıma durumunu koruma:** Socket girdisinin ve bağlantı/ACK/session durumunun oyun istemcisi tarafından yönetildiğini koruyarak KO_Tracker'ın yalnızca gözlem/komut orkestrasyonu yapacağı entegrasyon sınırını doğrulamak.
+4. **Kapsamı genişletme:** Loot/chest ile ilgili gerçek bir işlem sırasında oluşan ilgili gönderimleri yakalayıp birden fazla örnek arasında ortak ve değişen alanları karşılaştırmak.
+
+**Mevcut hedef durumu:** WASM → Godot JS wrapper → socket helper → native WebSocket.send hattı, tek bir gerçek çağrı için uçtan uca doğrulandı. Payload'ın Base64 çözümünden sonraki 9 baytı biliniyor. Ancak bu payload'ın WASM belleğindeki kaynak adresi/uzunluğu, oyun protokolündeki anlamı ve hedef loot/chest eylemine ait olup olmadığı henüz çözülmedi. Bu nedenle taşıma yolunu bulma hedefinde önemli ilerleme var; oyun komutunu güvenilir biçimde tanımlama ve istemciye ait normal stateful send yoluyla entegre etme hedefi henüz tamamlanmış değil.
