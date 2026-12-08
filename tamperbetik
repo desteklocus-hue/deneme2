@@ -1164,7 +1164,17 @@
             }
 
             try {
-                page.koLootAction(action, value);
+                let slot = null;
+                if (action === "get_item") {
+                    slot = Number(payload.slot);
+                    if (!Number.isInteger(slot) || slot < 0 || slot > 5) {
+                        sendCommandResult(command, false, "Geçersiz eşya slotu.");
+                        return;
+                    }
+                    page.koLootAction(action, value, slot);
+                } else {
+                    page.koLootAction(action, value);
+                }
                 sendCommandResult(
                     command, true,
                     "Eylem Godot köprüsüne aktarıldı; oyun sunucusu onayı bekleniyor.",
@@ -1172,8 +1182,7 @@
                         action: action,
                         value: value,
                         bundle_id: Number(payload.bundle_id) || 0,
-                        slot: Number.isInteger(Number(payload.slot))
-                            ? Number(payload.slot) : null
+                        slot: slot
                     }
                 );
             } catch (error) {
