@@ -650,3 +650,50 @@ WebSocket.send
 - **Kısmen eşleştirildi:** `$f9026 → $f43550 → $f2316 → $f7421 → $f56560` gönderim stack'indeki WASM fonksiyon zinciri. Statik gövdeler mevcut; her fonksiyonun veri üzerindeki kesin rolü henüz adlandırılmadı.
 - **Henüz kanıtlanmadı:** Gönderim tamponunun hangi fonksiyonda oluşturulduğu; şifreleme/obfuscation dönüşümünün nerede yapıldığı; şifreleme öncesi ve sonrası bellek adresleri; gelen yöndeki WebSocket verisinin çözülme ve paket ayrıştırma zinciri.
 - **Öncelikli sonraki analiz:** `$f56560` giriş parametrelerinin çalışma anında aldığı değerleri ve bellek işaretçilerini belirlemek; `$a.Af` importunun JS köprü implementasyonundaki argüman düzenini çıkarmak; `$f7421`, `$f2316`, `$f43550`, `$f9026` arasındaki tampon işaretçisi/uzunluk aktarımını izlemek. Ardından aynı yöntem gelen WebSocket yönüne uygulanmalı.
+
+
+## Üçüncü aşama — `$f56560` → `$a.Af` argüman eşlemesi ve dönüştürme callback'i
+
+- İnceleme tarihi: 2026-12-08
+- Bu ek, önceki WAT/çalışma zamanı bulgularını tekrar taramadan, `$f56560` gövdesindeki host-call argüman düzenini ve daha önce DevTools'ta yakalanan değerleri eşleştirir.
+- Bu aşamada kullanıcı tarafından sağlanan WAT inceleme bulguları esas alınmıştır. Sekiz argümanlık eşleme aşağıdaki şekildedir:
+
+| `$a.Af` parametresi | WAT'tan gelen değer | Eşlenen anlam |
+|---|---|---|
+| 1 | `$p1 + 164` alanından okunan değer | JavaScript nesne ID'si |
+| 2 | `$f576` ile hazırlanan metin | Metot adı |
+| 3 | `$p3` | Argüman sayısı |
+| 4 | `$p4` | Argüman dizisinin WASM bellek adresi |
+| 5 | `458` | Argüman dönüştürme callback'i |
+| 6 | `$l6 + 24` | Exchange alanı |
+| 7 | `$l6 + 16` | Lock alanı |
+| 8 | `459` | Lock serbest bırakma callback'i |
+
+### Kanıtlanmış eşleşmeler
+
+- Önceden kaydedilmiş DevTools değerleri, bu argüman düzeniyle örtüşüyor: nesne ID `5`, metot `"send"`, argüman sayısı `2`, argüman dizisi adresi `11303528`, callback ID `458`, exchange adresi `11303224`, lock adresi `11303216` ve serbest bırakma callback ID `459`.
+- `$f56560`, daha önce kaydedilen gerçek çalışma zamanı çağrı zincirinde `_godot_js_wrapper_object_call` üzerinden `WebSocket.send()` metoduna ulaşan WASM köprüsüdür.
+- `p3` argüman sayısını, `p4` ise JavaScript çağrısına sunulan argüman dizisinin adresini taşır. Bu nedenle `11303528` doğrudan gönderim byte tamponu olarak sınıflandırılmamalıdır.
+- `458` ve `459`, gönderilen oyun verisinin kendisi değildir; sırasıyla dönüştürme ve lock serbest bırakma callback kimlikleri olarak aktarılır.
+- `$f576`, metot adının hazırlanmasıyla ilişkili Unicode kod noktası → UTF-8 bayt dönüşümünü yapar. Bu işlem, oyun paketinin şifrelendiğine dair kanıt değildir.
+- `$f43550` gövdesinde `call $f2316` doğrudan bulunduğundan, bu iki fonksiyon arasındaki bağlantı yalnızca çalışma zamanı stack'ine dayanmamaktadır; WAT çağrı talimatıyla da doğrulanmıştır.
+
+### Henüz çözülemeyen veri akışı
+
+- `p_args = 11303528`, JavaScript çağrı argümanlarının bulunduğu dizinin adresidir. Bu adresin içindeki iki argümanın gerçek türü, iç içe işaretçileri ve gönderim verisine nasıl dönüştüğü henüz statik olarak çıkarılmadı.
+- Callback ID `458`'in hangi callback gövdesine eşlendiği ve callback'in argüman dizisini hangi kurallarla açtığı henüz çözülmedi. “Dönüştürme callback'i” rolü çağrı düzenindeki konumuna dayanır; callback'in gerçek veri dönüşüm algoritması bu bulguyla tek başına kanıtlanmış değildir.
+- WebSocket'e verilen son byte tamponunun adresi ve uzunluğu ile `p_args` içindeki argüman(lar) arasında doğrudan bellek/veri akışı bağlantısı henüz kurulmadı.
+- Şifreleme veya başka bir veri dönüşümünün hangi fonksiyonda gerçekleştiği, şifreleme öncesi ve sonrası tamponlar karşılaştırılmadan belirlenmiş sayılmaz.
+
+### Durum sınıflandırması
+
+- **Kanıtlanmış:** `$f56560`'ın JavaScript host-call köprüsü olması; `$a.Af` çağrısının sekiz argüman düzeni; `p3`'ün argüman sayısı ve `p4`'ün argüman dizisi adresi olması; `458`/`459` callback kimliklerinin gönderim byte'ları olmaması; `$f43550` gövdesindeki doğrudan `call $f2316`.
+- **Kuvvetle muhtemel:** `$f576` çıktısının `send` metot adını hazırlayan UTF-8 metni olması; `$l6 + 24` ve `$l6 + 16` alanlarının exchange/lock durumunu taşıması. Bu alanların daha ileri semantiği ilgili callback gövdeleriyle doğrulanmalıdır.
+- **Henüz çözülememiş:** Callback `458`'in uygulaması ve argümanları açma biçimi; `p_args` içindeki gerçek gönderim verisine giden işaretçi/uzunluk; WASM içindeki son WebSocket tamponunun adresi/uzunluğu; şifreleme öncesi-sonrası veri noktaları; inbound WebSocket → oyun paketi çözümleme zinciri.
+
+### Sonraki statik inceleme hedefi
+
+- WAT içinde callback ID `458`'in fonksiyon tablosu/indirect-call eşlemesini bul; callback gövdesini ve aldığı parametreleri çıkar.
+- `p_args` adresindeki iki argümanın oluşturulduğu ve callback `458` tarafından tüketildiği veri akışını izle. Özellikle `WebSocket.send`'e verilen JavaScript değerinin nerede üretildiğini ve byte dizisine/string'e nasıl dönüştüğünü kanıtla.
+- Bu bağlantı kurulmadan `p_args` adresini gerçek gönderim tamponu olarak adlandırma ve şifreleme konumunu kesinleştirme.
+- Bu aşama için yeni DevTools breakpoint'i veya yeni WAT dökümü gerekli görülmüyor; önce mevcut WAT içindeki callback ve çağıran ilişkileri statik olarak çözülmeli.
