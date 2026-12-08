@@ -697,3 +697,38 @@ WebSocket.send
 - `p_args` adresindeki iki argümanın oluşturulduğu ve callback `458` tarafından tüketildiği veri akışını izle. Özellikle `WebSocket.send`'e verilen JavaScript değerinin nerede üretildiğini ve byte dizisine/string'e nasıl dönüştüğünü kanıtla.
 - Bu bağlantı kurulmadan `p_args` adresini gerçek gönderim tamponu olarak adlandırma ve şifreleme konumunu kesinleştirme.
 - Bu aşama için yeni DevTools breakpoint'i veya yeni WAT dökümü gerekli görülmüyor; önce mevcut WAT içindeki callback ve çağıran ilişkileri statik olarak çözülmeli.
+
+
+## Dördüncü aşama — Callback 458 ve gerçek gönderim tamponunun ayrıştırılması
+
+- İnceleme tarihi: 2026-12-08
+- Bu ek, üçüncü aşamadaki callback/argüman eşlemesini düzeltir ve henüz kanıtlanmamış bellek adreslerini açıkça ayırır.
+- Önceki bölümde geçen `11303528` değeri önceki DevTools gözlemine aittir. Bu aşamada ayrıca bildirilen `11312504` değeri de gerçek gönderim tamponu olarak kabul edilmemelidir.
+
+### Kesin düzeltme: `11312504` = `p_args`
+
+- `11312504`, `$a.Af` çağrısında JavaScript metoduna sunulan argüman dizisinin (`p_args`) WASM bellek adresidir.
+- Bu adres, argüman dizisinin başlangıcını gösterir; içindeki ikinci Variant'ın tuttuğu veri alanı veya `WebSocket.send()` metoduna verilen gerçek byte tamponu olduğu kanıtlanmış değildir.
+- Dolayısıyla `11312504` için “gerçek gönderim tamponunun adresi” ifadesi kullanılmamalıdır.
+- Önceki sekiz parametreli `$a.Af` eşlemesi ve callback kimlikleri hakkındaki sonuçlar korunur: `458` dönüştürme callback'i, `459` lock serbest bırakma callback'idir. Callback kimliği, gönderim verisinin kendisi değildir.
+
+### Öncelikli hedef: callback 458
+
+İzlenecek veri akışı şu sırayla kurulmalıdır:
+
+1. Callback ID `458`'in WASM fonksiyon tablosundaki gerçek fonksiyon eşlemesini bul.
+2. Eşlenen fonksiyonun parametrelerini ve `call_indirect` çağrı noktasındaki imzasını çıkar.
+3. Callback'in `p_args` içindeki ikinci Variant'ı nasıl okuduğunu belirle: Variant tür etiketi, payload alanı, olası nesne/byte-array işaretçisi ve uzunluk alanı ayrı ayrı izlenmeli.
+4. İkinci Variant'ın JavaScript tarafında hangi değere dönüştürüldüğünü ve bu değerin `WebSocket.send()` çağrısına nasıl verildiğini takip et.
+5. Son olarak `_godot_js_websocket_send` katmanına ulaşan `p_buf` ve `p_buf_len` değerlerini aynı veri akışına bağla.
+
+### Şu anki kanıt durumu
+
+- **Kesin:** Callback ID `458`, `$a.Af` çağrısında beşinci parametre olarak veriliyor; `11312504` ise `p_args` adresidir, gerçek gönderim tamponu adresi değildir.
+- **Kesin:** `$f56560` → `_godot_js_wrapper_object_call` → `WebSocket.send()` çalışma zamanı köprüsü ve önceki bölümdeki sekiz argüman eşlemesi geçerlidir.
+- **Henüz çözülmedi:** Callback 458'in gerçek WASM fonksiyon eşlemesi/gövdesi; ikinci Variant'ın türü ve payload düzeni; Variant içeriğinin gerçek gönderim verisine dönüşümü; `_godot_js_websocket_send` için `p_buf` ve `p_buf_len`; gerçek gönderim tamponunun WASM bellek adresi ve uzunluğu.
+- **Henüz çıkarılamaz:** `p_args` adresinden tek başına gerçek gönderim tamponu, şifreleme öncesi/sonrası veri veya paket oluşturma noktası.
+
+### Sonraki inceleme noktası
+
+Önce `$f6705` gövdesi incelenmeli. Bu fonksiyonun `p_args` içindeki ikinci Variant'ı nasıl açtığı ve `call_indirect` ile hangi dönüşüm fonksiyonunu çağırdığı belirlenmeli. Ardından callback 458 eşlemesi, Variant payload'ı ve `_godot_js_websocket_send(p_buf, p_buf_len)` parametreleri tek bir kanıt zincirinde birleştirilmeli. Bu adımlar tamamlanana kadar gerçek tampon adresi/uzunluğu bilinmiyor olarak kalmalıdır.
