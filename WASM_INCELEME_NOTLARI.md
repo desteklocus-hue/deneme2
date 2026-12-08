@@ -1182,3 +1182,17 @@ Ayrıca Gold alma sonuçlarında `slot=255` gözlenmiştir. Bu değer özel Gold
 
 Öncelik, mevcut parser ve protokol okuma kodunda `item_get_result` için `result`, `slot`, `amount`, `total_gold` alanlarının nereden ve hangi sırayla okunduğunu incelemek; ardından `result=1` ve `slot=255` semantiğini kaynak/ham paket örneğiyle doğrulamaktır. Aynı incelemede `bundle_contents` slot 1 amount 1 ile `item_get_result` amount 7 farkının parser hatası mı yoksa sunucu yanıtı farkı mı olduğu ayrıştırılmalıdır.
 
+### 7. Parser kaynak koduyla çapraz kontrol
+
+İnceleme tarihi: 2026-12-08. Kaynak: `tracker.py`, `LiveAnalyzer._dispatch` (yaklaşık satır 965–1028), `update_character_display` (yaklaşık satır 2958–2968) ve otomatik toplama sayacı (yaklaşık satır 2841–2848).
+
+- `item_get_result` için parser, `status = payload[1]` okur.
+- Status `1`, `2` veya `5` ise sonuç gövdesi ayrıştırılır. Status 2 için minimum uzunluk 15; status 1 ve 5 için 17 bayttır.
+- Status 1/5 dalında alanlar: `slot=payload[2]`; `item_id=uint32(payload[3..6])`; `amount=int16(payload[7..8])`; `total_gold=uint32(payload[9..12])`; `bundle_id=uint32(payload[13..16])`.
+- Status 2 dalında `amount` alanı atlanır; `total_gold` payload offset 7'den, `bundle_id` offset 11'den okunur.
+- Arayüz kodu yalnızca `result_code == 1` olduğunda “Eşya alındı” metnini üretir. Otomatik toplama sayacı ise 1, 2 ve 5 kodlarını toplanan eşya sayısına ekler.
+- Bu, uygulamanın kendi kodundaki yorumlama/iş kuralını kanıtlar. Sunucu protokolünün bağımsız tanımı olarak sunulmamalıdır.
+
+Kutu içeriği parser'ı opcode `0x24` için altı slotu `offset = 1 + index * 6` ile okur; her slotta `item_id=uint32`, `amount=int16` kullanır. Bundle ID payload offset 37'den, status offset 41'den okunur.
+
+**Bir sonraki doğrulama:** `loot_packet_log.txt` içindeki `decoded_packets[].hex` alanlarından bundle 682180'e ait opcode `0x24` ve `0x26` payload'larını çıkarıp ham çözümlenmiş baytlarla bu offsetleri karşılaştır. Özellikle bundle içerik yanıtında slot 1 amount=1 ve item alma sonucunda amount=7 farkının iki ayrı gerçek payload'da da bulunduğunu doğrula. Böylece parser alan eşlemesi ile sunucunun iki farklı yanıtındaki değerler birbirinden ayrılabilir.
