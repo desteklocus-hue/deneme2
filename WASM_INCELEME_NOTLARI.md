@@ -1724,3 +1724,15 @@ Bir sonraki hedef KO_HUB.session nesnesinin sınırlı yüzeyini çıkarmaktır.
 - **Güncel teknik sonuç:** Önceki aday olan `_godot_js_wrapper_object_call` JS nesneleri üzerinde metot çağıran Godot→JS köprüsüdür. Onu JS'den Godot Node çağırma noktası olarak kullanmak yön hatası olur. `JavaScriptBridge` ve `Module.ko` da mevcut kanıta göre ters yönlü erişim sağlamıyor.
 - Bu nedenle gerçek hook arayışı artık Godot C++ nesne altyapısına daraltıldı: `ObjectDB` instance lookup + `Engine.get_main_loop()` / `SceneTree` + `ClassDB/MethodBind` çağrı mekanizmasının WASM tarafındaki fonksiyon/adres ilişkisi. Şu anda bu zincirin çalışan instance adresi ve çağrılabilir fonksiyon adresi henüz çözülmüş değil; bunları varmış gibi raporlamıyoruz.
 - Hiçbir WASM fonksiyonu, MethodBind veya oyun metodu çağrılmadı; oyun durumuna ya da ağ trafiğine müdahale edilmedi.
+
+
+## On yedinci aşama — WAT deposu üzerinden JavaScriptBridge MethodBind metadata doğrulaması
+
+- İnceleme tarihi: 2026-12-08.
+- Kaynak doğrudan kullanıcının verdiği GitHub deposundaki `index_wat_part_022.wat`; yerel `C:\Users\LENOVO\Desktop\index.wat` dosyasına ihtiyaç duyulmadı.
+- `index_wat_part_022.wat` içinde `JavaScriptBridge` sınıf kaydı bulundu. Kayıt çevresinde şu MethodBind imza metadata'ları yer alıyor: dönüş tipi `Variant` + `String` + `bool`; `JavaScriptObject` dönüşü + `String`; `JavaScriptObject` dönüşü + `Callable`; `bool` dönüşü + `JavaScriptObject`; `Vector<uint8_t>` dönüşü + `JavaScriptObject`; ayrıca vararg `JavaScriptBridge::Variant` MethodBind.
+- Aynı bölümde `JavaScriptObjectImpl` ve `JavaScriptObject` sınıf metadata'sı da mevcut.
+- Bu, Godot 4.5 binary'sinde JavaScriptBridge ve JavaScriptObject native sınıf/method bağlarının gerçekten kayıtlı olduğunu gösterir. Ancak WAT data bölümündeki bu metadata tek başına MethodBind'in çalışan adresini, method name → bind eşlemesini veya JS tarafından doğrudan çağrılabilir bir export'u göstermez.
+- `ObjectDB::get_instance(ObjectID(...))` metni de WAT data bölümünde hata/koşul mesajı içinde bulundu. Bu bir fonksiyon gövdesi veya export kanıtı değildir.
+- `get_main_loop`, `get_tree`, `object_get_instance_from_id` gibi adlar da string havuzunda geçiyor; bu aşamada bunların ilgili fonksiyonların WASM export adı/adresi olduğu doğrulanmadı.
+- **Sonuç:** JavaScriptBridge sınıfı mevcut, fakat bu köprü Godot → JavaScript yönünde. WAT parça 022'deki MethodBind metadata'sı JavaScript → Godot çalışan Node/SceneTree erişim hook'u sağlamıyor. Gerçek oyun nesnesi hook'u için fonksiyon gövdeleri ve MethodBind kayıtlarının isim/adres eşlemesi araştırılmalı.
