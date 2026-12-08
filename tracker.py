@@ -3110,7 +3110,7 @@ class MainWindow(QMainWindow):
 
                 # Bridge yakalamaları da doğrudan Paket İzleme tablosuna girer.
                 # CaptureService başlatılmamışsa analiz motorunu burada hazırla.
-                if self.live_analyzer is None:
+                if getattr(self, "live_analyzer", None) is None:
                     self.live_analyzer = LiveAnalyzer()
 
                 self.add_packet(item)
