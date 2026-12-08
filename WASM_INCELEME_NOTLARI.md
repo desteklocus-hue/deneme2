@@ -1736,3 +1736,53 @@ Bir sonraki hedef KO_HUB.session nesnesinin sınırlı yüzeyini çıkarmaktır.
 - `ObjectDB::get_instance(ObjectID(...))` metni de WAT data bölümünde hata/koşul mesajı içinde bulundu. Bu bir fonksiyon gövdesi veya export kanıtı değildir.
 - `get_main_loop`, `get_tree`, `object_get_instance_from_id` gibi adlar da string havuzunda geçiyor; bu aşamada bunların ilgili fonksiyonların WASM export adı/adresi olduğu doğrulanmadı.
 - **Sonuç:** JavaScriptBridge sınıfı mevcut, fakat bu köprü Godot → JavaScript yönünde. WAT parça 022'deki MethodBind metadata'sı JavaScript → Godot çalışan Node/SceneTree erişim hook'u sağlamıyor. Gerçek oyun nesnesi hook'u için fonksiyon gövdeleri ve MethodBind kayıtlarının isim/adres eşlemesi araştırılmalı.
+
+## On sekizinci aşama — Engine instance, Emscripten runtime ve KO_HUB yüzeyinin canlı doğrulaması
+
+- İnceleme tarihi: 2026-12-08.
+- Kanıt kaynağı: Kullanıcının canlı Myko Retro sayfasında çalıştırdığı sınırlı, getter çalıştırmayan descriptor incelemeleri ve fonksiyon kaynak çıktıları.
+- Bu kayıt, önceki aşamalardaki Engine/runtime/KO_HUB bulgularını tekrar etmek yerine yeni incelenen yüzeyin sonuçlarını ekler.
+
+### 1. Engine instance ve prototype
+
+- `window.__KO_ENGINE_INSTANCE__` mevcut; kendi özellikleri `config` ve `rtenv`.
+- Engine prototype üzerinde `init`, `preloadFile`, `start`, `startGame`, `copyToFS`, `requestQuit`, `installServiceWorker`, `load` ve `unload` metotları gözlendi.
+- Bu metotların görünen kaynakları başlatma, dosya ön yükleme, runtime başlatma, dosya sistemine kopyalama ve çıkış işlemlerine aittir. Prototype üzerinde SceneTree, Node veya çalışan oyun karakteri referansı gözlenmedi.
+- Bu sonuç, Engine örneğinin görünen JS yüzeyinde oyun nesnesi erişim API'si bulunduğunu göstermiyor; runtime içindeki diğer yolları tek başına dışlamaz.
+
+### 2. Emscripten runtime yüzeyi
+
+- `rtenv` üzerinde 40 own key gözlendi. İlgili alanlar arasında `instantiateWasm`, `ko`, `wasmMemory`, `HEAP8/16/32`, `HEAPU8/16/32`, `HEAPF32/F64`, `HEAP64/HEAPU64`, `callMain`, `cwrap`, `_malloc`, `_free`, `_main` ve `__Z14godot_web_mainiPPc` bulunuyor.
+- `cwrap` kaynak başlangıcı, numeric argüman/return kombinasyonlarında `getCFunc(ident)`, diğer kombinasyonlarda `ccall(...)` yolunu kullanıyor. Bu Emscripten export çağırma sarmalayıcısıdır; GDScript metodu veya Node çağırma API'si olduğu kanıtlanmadı.
+- `callMain`, `_main` girişini argv hazırlayarak çağırıyor; oyun metodu çağırma yolu değildir.
+- `request_quit` kaynak kodu `GodotOS.request_quit()` çağırıyor. `ctx` ise `WebGL2RenderingContext`; oyun nesnesi değildir.
+- Hiçbir export, `cwrap`, `_main` veya `callMain` fonksiyonu çağrılmadı.
+
+### 3. KO_HUB üyelerinin işlev sınırı
+
+- `KO_HUB` ve `rtenv.ko` aynı 14 üyeli yardımcı yüzeyi gösteriyor: `screen`, `glQueries`, `shaderProbe`, `frameProbe`, `memoryProbe`, `session`, `initialMemory`, `wasmCodeCache`, `shell`, `packs`, `socket`, `leave`, `paste`, `file`.
+- `shell.api` sayısal değer `2`.
+- `memoryProbe`: `installed`, `error`, `take`. `take()` kaynak kodu bellek/UA ölçüm sayaçlarını topluyor ve sıfırlıyor.
+- `frameProbe`: `on`, `installed`, `error`, `setOn`, `run`, `take`, `takeGpu`. Kaynak kodu kare döngüsü süresi, gecikme, worker sayacı ve GPU timer ölçümlerini topluyor.
+- `shaderProbe`: `on`, `installed`, `error`, `calls`, `ms`, `take`. İzlenen WebGL işlemleri `compileShader`, `getShaderParameter`, `linkProgram`, `getProgramParameter`.
+- `glQueries`: `on`, `installed`, `error`, `answered`, `passed`; `passed` altında `getParameter` ve `isEnabled` alanları bulunuyor.
+- `screen`: `ownsCanvas`, `frame`, `keyboardCover`; ekran/canvas boyutlandırma ve görünüm yardımcıları.
+- Bu kaynaklar ölçüm, tanılama, ekran ve WebGL yardımcı işlevleridir. Hiçbiri çalışan Godot Node, SceneTree veya karakter nesnesine referans verdiğini göstermiyor.
+- Bu aşamadaki sorgular yalnızca descriptor/alan/kaynak okuması yaptı; `take`, `setOn`, `run` veya diğer hub fonksiyonları çağrılmadı.
+
+### 4. Socket yüzeyinin teyidi
+
+- `ko.socket` alanları: `open`, `state`, `closeCode`, `closeInfo`, `drain`, `farewell`, `send`, `takeBuffered`, `close`.
+- `send(id, text)` kaynağı, Base64 metnini `fromBase64(text)` ile byte dizisine çevirip hazır WebSocket'e `entry.ws.send(...)` olarak iletir.
+- `open(url)` WebSocket oluşturur; gelen ArrayBuffer mesajlarını `Uint8Array` olarak kuyruğa alır. `drain(id)` kuyruktaki gelen verileri uzunluk önekli birleştirilmiş byte dizisi olarak Base64'e dönüştürür.
+- Bu, tarayıcı WebSocket taşıma adaptörüdür. Oyun paketi/Variant üreticisi veya Godot oyun metodu çağrı API'si olduğuna dair kanıt değildir. Mevcut araştırma hedefi açısından doğrudan oyun nesnesi hook'u olarak sınıflandırılmayacaktır.
+
+### 5. Güncel sonuç ve araştırma yönü
+
+- Kesin: Gerçek Engine instance, Emscripten runtime ve KO yardımcı hub nesnesi canlı sayfada erişilebilir.
+- Kesin: İncelenen Engine prototype ve KO_HUB yüzeyinde çalışan karaktere/SceneTree'ye doğrudan erişim sağlayan bir alan veya metot görülmedi.
+- Kesin: `memoryProbe`, `frameProbe`, `shaderProbe`, `glQueries` performans/WebGL tanılama bileşenleridir.
+- Kesin: `ko.socket.send` Base64 → byte → WebSocket taşıma yoludur; oyun paketi üretim noktası değildir.
+- Henüz kanıtlanmadı: JS tarafından çağrılabilir Godot ObjectDB instance lookup, çalışan SceneTree/root Node referansı veya GDScript metodu çağırma yolu.
+- Sonraki hedef, geniş nesne enumerasyonu veya bellek taraması yapmak değil; WAT'ta daha önce belirlenen Godot web wrapper/import sınırından geriye doğru, JavaScript tarafına Godot Object/Variant/Callable döndüren somut bir ters yönlü API olup olmadığını fonksiyon gövdesi ve çağrı ilişkisiyle doğrulamaktır. Yalnızca string/metadata eşleşmesi erişim kanıtı sayılmayacaktır.
+- Bu incelemede hiçbir oyun fonksiyonu çağrılmadı; karakter hareketi, oyun komutu, paket gönderimi veya ağ trafiği tetiklenmedi.
