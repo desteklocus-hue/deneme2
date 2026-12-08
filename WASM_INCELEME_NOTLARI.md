@@ -1711,3 +1711,16 @@ Bir sonraki hedef KO_HUB.session nesnesinin sınırlı yüzeyini çıkarmaktır.
 - **Sonuç:** Mevcut rtenv yüzeyinde görünen çağrılabilir işlevler Emscripten bellek/program girişleri ve kapatma işlevleriyle sınırlı. cwrap üzerinden rastgele sembol çağırmak veya _main/callMain'i tekrar çalıştırmak doğru test değildir; oyun durumunu bozabilir. GDScript metoduna erişim henüz bulunmadı.
 - Bu incelemede hiçbir fonksiyon çağrılmadı; oyun eylemi, paket gönderimi veya ağ gönderimi tetiklenmedi.
 - Sonraki araştırma yönü: Emscripten runtime'ın JS import/export sınırında Godot'un JavaScriptBridge veya web platform katmanına ait, oyun nesnesi/Variant/Callable erişimini sağlayan açık bir köprü olup olmadığını kaynak/WAT kanıtıyla incelemek. Var olmayan veya doğrulanmamış C export isimlerini cwrap ile denemeyeceğiz.
+
+
+## On altıncı aşama — JavaScriptBridge yönü ve Godot nesne kayıt altyapısı
+
+- İnceleme tarihi: 2026-12-08.
+- Kanıt kaynakları: `autoload/platform.gd` kaynak dökümü (özellikle 18-22, 1662-1695); canlı `Engine.rtenv` sorgusu; WASM içindeki Godot metin/veri bölümü dökümü.
+- `Platform._js(code)`, Godot tarafından `JavaScriptBridge.eval(code)` çağırır. `JavaScriptBridge.get_interface(name)` de tarayıcıdaki `window` arayüzlerini Godot tarafına taşımak için kullanılır.
+- `Platform._web_hidden_interface(member)` akışı, `Module.ko.<member>` JS nesnesini rastgele isimli geçici `window` alanına koyar, `JavaScriptBridge.get_interface(slot)` ile Godot tarafında JavaScriptObject olarak alır ve geçici alanı siler. Bu, JS nesnesinin Godot'a aktarılmasıdır; ters yönde çalışan bir Godot Node/SceneTree nesnesini JS'e veren API değildir.
+- `Platform.socket_send()` bu mekanizmayı yalnızca `Module.ko.socket` nesnesini alıp `.send(handle, base64)` çağırmak için kullanır. Dolayısıyla mevcut socket hook'u oyun metodu/oyun nesnesi hook'u değildir.
+- WASM veri bölümünde Godot motoruna ait `JavaScriptBridge`, `SceneTree`, `get_main_loop`, `get_tree`, `ObjectDB` ve çok sayıda `MethodBind` metin/metadata izi mevcut. Bu, motorun nesne sistemi ve metod bağlama altyapısının binary içinde bulunduğunu doğrular; ancak salt string varlığı bu metotların JS/WASM export olarak çağrılabildiğini veya çalışan oyun nesnesinin adresini vermez.
+- **Güncel teknik sonuç:** Önceki aday olan `_godot_js_wrapper_object_call` JS nesneleri üzerinde metot çağıran Godot→JS köprüsüdür. Onu JS'den Godot Node çağırma noktası olarak kullanmak yön hatası olur. `JavaScriptBridge` ve `Module.ko` da mevcut kanıta göre ters yönlü erişim sağlamıyor.
+- Bu nedenle gerçek hook arayışı artık Godot C++ nesne altyapısına daraltıldı: `ObjectDB` instance lookup + `Engine.get_main_loop()` / `SceneTree` + `ClassDB/MethodBind` çağrı mekanizmasının WASM tarafındaki fonksiyon/adres ilişkisi. Şu anda bu zincirin çalışan instance adresi ve çağrılabilir fonksiyon adresi henüz çözülmüş değil; bunları varmış gibi raporlamıyoruz.
+- Hiçbir WASM fonksiyonu, MethodBind veya oyun metodu çağrılmadı; oyun durumuna ya da ağ trafiğine müdahale edilmedi.
