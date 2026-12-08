@@ -1,0 +1,1411 @@
+// ==UserScript==
+// @name         KO Tracker - Yerel HTTP Koprusu
+// @namespace    KO-Tracker
+// @version      6.3
+// @description  HTTP koprusu, WebSocket yakalama ve WASM cagri zinciri izleme
+// @author       KO Tracker
+// @match        https://play.mykoretro.com/*
+// @run-at       document-start
+// @grant        unsafeWindow
+// @grant        GM_xmlhttpRequest
+// @connect      127.0.0.1
+// ==/UserScript==
+
+(function () {
+    'use strict';
+
+    const page = typeof unsafeWindow !== "undefined"
+        ? unsafeWindow
+        : window;
+
+    const BASE_URL = "http://127.0.0.1:8766";
+
+    const state = {
+        ready: false,
+        lastError: null,
+        lastResponse: null,
+        sent: 0,
+        failed: 0,
+        commandsReceived: 0,
+        commandResults: 0,
+        websocketEvents: 0,
+        websocketSendCount: 0,
+        websocketSendReports: 0,
+        socketSendAttempts: 0,
+        socketSendSuccess: 0,
+        socketSendErrors: 0,
+        connectedAt: null,
+        activeTcpSocketId: null,
+        hookCaptured: false,
+        hookFunctionCount: 0,
+        socketTraceInstalled: false,
+        socketTraceCount: 0,
+        socketTraceErrors: 0
+    };
+
+    let commandPolling = false;
+    let pollTimer = null;
+    let sendFlushTimer = null;
+    let socketCounter = 0;
+
+    const socketIds = new WeakMap();
+    // v6.1: id -> gercek oyun WebSocket ornegi (komutla gonderim icin)
+    const socketsById = new Map();
+    // v6.1: kendi gonderdigimiz paketleri kayitlarda isaretlemek icin
+    let injecting = false;
+
+    // v6.2: sunucu, yukari akisin bayt ofsetini dogruluyor.
+    // Dis baslik: 03 | u32 LE ofset | 00 00 00 00. Her cerceveli gonderimde
+    //   ofset(n+1) = ofset(n) + (gonderim_uzunlugu(n) - 9)
+    // Kendi paketimiz akisa girince oyunun sonraki paketlerini ayni miktar
+    // kaydirmamiz gerekir (sadece dis baslik; govdeye dokunulmaz).
+    const offsetState = new Map();   // socketId -> { shift, next, gameNext, mismatches }
+
+    function getOffsetState(id) {
+        let st = offsetState.get(id);
+
+        if (!st) {
+            st = {
+                shift: 0, next: null, gameNext: null, mismatches: 0, injectedBytes: 0,
+                key: null, gameCounter: null, lastCounter: null, counterShift: 0,
+                counterMismatches: 0, broken: false, brokenReason: null
+            };
+            offsetState.set(id, st);
+        }
+
+        return st;
+    }
+
+    function asFramedBytes(data) {
+        if (Object.prototype.toString.call(data) === "[object ArrayBuffer]") {
+            data = new Uint8Array(data);
+        }
+
+        if (!ArrayBuffer.isView(data)) {
+            return null;
+        }
+
+        const b = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+
+        if (b.length < 15 || b[0] !== 3 || b[9] !== 0xAA || b[10] !== 0x55) {
+            return null;
+        }
+
+        return b;
+    }
+
+    function readU32(b, o) {
+        return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+    }
+
+    function writeU32(b, o, v) {
+        b[o] = v & 255;
+        b[o + 1] = (v >>> 8) & 255;
+        b[o + 2] = (v >>> 16) & 255;
+        b[o + 3] = (v >>> 24) & 255;
+    }
+
+    // ---- v6.3: govde sayaci yonetimi (sifre cozme / CRC / yeniden sifreleme) ----
+    // Python'daki crypt() ve build_outgoing_frame() ile birebir ayni islem.
+    const KO_PRIVATE_KEY = 1311768467284833366n;
+
+    const CRC_TABLE = (function () {
+        const t = new Uint32Array(256);
+
+        for (let n = 0; n < 256; n++) {
+            let c = n;
+
+            for (let k = 0; k < 8; k++) {
+                c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+            }
+
+            t[n] = c >>> 0;
+        }
+
+        return t;
+    })();
+
+    // Python: (zlib.crc32(x) ^ 0xFFFFFFFF) & 0xFFFFFFFF
+    function koCrc(bytes, length) {
+        let c = 0xFFFFFFFF;
+
+        for (let i = 0; i < length; i++) {
+            c = CRC_TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+        }
+
+        const standard = (c ^ 0xFFFFFFFF) >>> 0;
+
+        return (standard ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    function koCrypt(data, key) {
+        const size = data.length;
+        const lkey = (size * 157) & 255;
+        const out = new Uint8Array(size);
+        let rkey = 2157;
+
+        for (let i = 0; i < size; i++) {
+            const rsk = (rkey >>> 8) & 255;
+            out[i] = data[i] ^ rsk ^ key[i % 8] ^ lkey;
+            rkey = (rkey * 2171) % 4294967296;
+        }
+
+        return out;
+    }
+
+    // Sunucunun ilk (duz) paketi: opcode 43, i64 public key @3 -> 8 baytlik anahtar.
+    function deriveKey(body) {
+        let pk = 0n;
+
+        for (let i = 7; i >= 0; i--) {
+            pk = (pk << 8n) | BigInt(body[3 + i]);
+        }
+
+        pk = BigInt.asIntN(64, pk);
+
+        let value = BigInt.asUintN(64, pk ^ KO_PRIVATE_KEY);
+        const key = new Uint8Array(8);
+
+        for (let i = 0; i < 8; i++) {
+            key[i] = Number(value & 255n);
+            value >>= 8n;
+        }
+
+        return key;
+    }
+
+    function extractFrameBodies(u8) {
+        const bodies = [];
+        let pos = 0;
+
+        while (true) {
+            let start = -1;
+
+            for (let i = pos; i + 1 < u8.length; i++) {
+                if (u8[i] === 0xAA && u8[i + 1] === 0x55) {
+                    start = i;
+                    break;
+                }
+            }
+
+            if (start < 0 || start + 6 > u8.length) {
+                break;
+            }
+
+            const size = u8[start + 2] | (u8[start + 3] << 8);
+            const end = start + 4 + size + 2;
+
+            if (end > u8.length) {
+                pos = start + 2;
+                continue;
+            }
+
+            if (u8[end - 2] === 0x55 && u8[end - 1] === 0xAA) {
+                bodies.push(u8.subarray(start + 4, end - 2));
+                pos = end;
+            } else {
+                pos = start + 2;
+            }
+        }
+
+        return bodies;
+    }
+
+    function captureServerKey(socketId, data) {
+        const st = getOffsetState(socketId);
+
+        if (st.key) {
+            return;
+        }
+
+        function handle(buffer) {
+            if (st.key) {
+                return;
+            }
+
+            const bodies = extractFrameBodies(new Uint8Array(buffer));
+
+            for (const body of bodies) {
+                if (body.length >= 11 && body[0] === 43) {
+                    st.key = deriveKey(body);
+                    console.log("[KO TRACKER] Oturum anahtarı alındı:", socketId);
+                    return;
+                }
+            }
+        }
+
+        const tag = Object.prototype.toString.call(data);
+
+        if (tag === "[object ArrayBuffer]") {
+            handle(data);
+        } else if (ArrayBuffer.isView(data)) {
+            handle(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+        } else if (tag === "[object Blob]") {
+            data.arrayBuffer().then(handle).catch(function () {});
+        }
+    }
+
+    // Tek cerceveli gonderim: 9 baslik + AA55 + len(2) + govde + 55AA
+    function frameParts(b) {
+        const bodyLen = b[11] | (b[12] << 8);
+
+        if (b.length !== 15 + bodyLen) {
+            return null;
+        }
+
+        return { bodyStart: 13, bodyLen: bodyLen };
+    }
+
+    // Govdeyi coz ve CRC'sini dogrula; dogrulanamazsa null (anahtar/biçim yanlis).
+    function decryptBody(b, parts, key) {
+        const plain = koCrypt(
+            b.subarray(parts.bodyStart, parts.bodyStart + parts.bodyLen), key
+        );
+
+        if (plain.length < 8) {
+            return null;
+        }
+
+        if (koCrc(plain, plain.length - 4) !== readU32(plain, plain.length - 4)) {
+            return null;
+        }
+
+        return plain;
+    }
+
+    function encryptBodyInto(out, parts, plain, counter, key) {
+        writeU32(plain, 0, counter);
+        writeU32(plain, plain.length - 4, koCrc(plain, plain.length - 4));
+        out.set(koCrypt(plain, key), parts.bodyStart);
+    }
+
+    // Oyunun kendi cercevesi: ofset + govde sayacini kaydir ve akis durumunu guncelle.
+    function shiftGameFrame(socketId, data) {
+        const b = asFramedBytes(data);
+
+        if (!b) {
+            return data;
+        }
+
+        const st = getOffsetState(socketId);
+        const original = readU32(b, 1);
+
+        if (st.gameNext !== null && original !== st.gameNext) {
+            st.mismatches++;
+            console.warn(
+                "[KO TRACKER] Oyun ofseti beklenenden farkli:",
+                original, "beklenen:", st.gameNext
+            );
+        }
+
+        const sentOffset = (original + st.shift) >>> 0;
+        const advance = b.length - 9;
+
+        st.gameNext = (original + advance) >>> 0;
+        st.next = (sentOffset + advance) >>> 0;
+
+        let plain = null;
+        let sentCounter = null;
+        const parts = frameParts(b);
+
+        if (st.key && parts && !st.broken) {
+            plain = decryptBody(b, parts, st.key);
+
+            if (plain) {
+                const counter = readU32(plain, 0);
+
+                if (
+                    st.gameCounter !== null &&
+                    counter !== ((st.gameCounter + 1) >>> 0)
+                ) {
+                    st.counterMismatches++;
+                    console.warn(
+                        "[KO TRACKER] Oyun sayaci beklenenden farkli:",
+                        counter, "beklenen:", (st.gameCounter + 1) >>> 0
+                    );
+                }
+
+                st.gameCounter = counter;
+                sentCounter = (counter + st.counterShift) >>> 0;
+                st.lastCounter = sentCounter;
+            } else {
+                st.broken = true;
+                st.brokenReason =
+                    "Oyun çerçevesinin CRC'si doğrulanamadı (anahtar yanlış olabilir).";
+                console.error("[KO TRACKER]", st.brokenReason);
+            }
+        }
+
+        if (st.shift === 0 && st.counterShift === 0) {
+            return data;
+        }
+
+        const copy = new Uint8Array(b);   // oyunun kendi tamponuna yazma
+        writeU32(copy, 1, sentOffset);
+
+        if (plain && sentCounter !== null) {
+            encryptBodyInto(copy, parts, plain, sentCounter, st.key);
+        } else {
+            st.broken = true;
+            st.brokenReason = st.brokenReason ||
+                "Kaydırma gerekli ama bu çerçevenin sayacı yeniden yazılamadı.";
+            console.error("[KO TRACKER]", st.brokenReason);
+        }
+
+        return copy;
+    }
+    const pendingSendRecords = [];
+
+    page.koTracker = page.koTracker || {};
+
+    // --------------------------------------------------
+    // 1. KO-HUB HOOK YAKALAMA
+    // --------------------------------------------------
+
+    function scanHookFunctions(root) {
+        const found = [];
+        const visited = new WeakSet();
+        const MAX_FUNCTIONS = 500;
+        const MAX_DEPTH = 6;
+
+        function scan(obj, path, depth) {
+            if (
+                !obj ||
+                (typeof obj !== "object" && typeof obj !== "function") ||
+                depth > MAX_DEPTH ||
+                visited.has(obj) ||
+                found.length >= MAX_FUNCTIONS
+            ) {
+                return;
+            }
+
+            visited.add(obj);
+
+            let current = obj;
+            let prototypeDepth = 0;
+
+            while (
+                current &&
+                current !== Object.prototype &&
+                current !== Function.prototype &&
+                prototypeDepth < 3 &&
+                found.length < MAX_FUNCTIONS
+            ) {
+                let descriptors;
+
+                try {
+                    descriptors = Object.getOwnPropertyDescriptors(current);
+                } catch (error) {
+                    break;
+                }
+
+                for (const key of Reflect.ownKeys(descriptors)) {
+                    if (typeof key !== "string" || key === "constructor") {
+                        continue;
+                    }
+
+                    const descriptor = descriptors[key];
+
+                    if (!descriptor || !("value" in descriptor)) {
+                        continue;
+                    }
+
+                    const value = descriptor.value;
+                    const currentPath = path + "." + key;
+
+                    if (typeof value === "function") {
+                        found.push({
+                            path: currentPath,
+                            name: key,
+                            arity: value.length
+                        });
+                    } else if (
+                        value &&
+                        typeof value === "object" &&
+                        depth < MAX_DEPTH
+                    ) {
+                        scan(value, currentPath, depth + 1);
+                    }
+                }
+
+                try {
+                    current = Object.getPrototypeOf(current);
+                } catch (error) {
+                    break;
+                }
+
+                prototypeDepth++;
+            }
+        }
+
+        scan(root, "__KO_CAPTURED__", 0);
+
+        state.hookFunctionCount = found.length;
+        page.__KO_HOOK_FUNCTIONS__ = found;
+
+        console.log(
+            "[KO TRACKER] Hook fonksiyon taramasi tamamlandi. Bulunan:",
+            found.length
+        );
+
+        console.table(found);
+
+        return found;
+    }
+
+    // --------------------------------------------------
+    // 2. KO-HUB SOCKET.SEND ÇAĞRI ZİNCİRİ
+    // --------------------------------------------------
+
+    function installSocketSendTrace(captured) {
+        if (
+            !captured ||
+            !captured.socket ||
+            typeof captured.socket.send !== "function"
+        ) {
+            console.warn("[KO TRACE] socket.send henüz bulunamadı.");
+            return false;
+        }
+
+        const socketObject = captured.socket;
+        const originalSend = socketObject.send;
+
+        if (originalSend.__koTraceWrapped) {
+            state.socketTraceInstalled = true;
+            return true;
+        }
+
+        try {
+            console.log(
+                "[KO TRACE] socket.send kaynak kodu:",
+                Function.prototype.toString.call(originalSend)
+            );
+
+            const tracedSend = new Proxy(originalSend, {
+                apply: function (target, thisArg, args) {
+                    state.socketTraceCount++;
+
+                    const trace = new Error(
+                        "KO Tracker socket.send çağrı izi"
+                    ).stack || "Stack bulunamadı.";
+
+                    console.group(
+                        "[KO TRACE] socket.send #" +
+                        state.socketTraceCount
+                    );
+
+                    console.log("Fonksiyon:", target);
+                    console.log("Argüman sayısı:", args.length);
+
+                    console.table(args.map(function (value, index) {
+                        return {
+                            index: index,
+                            type: typeof value,
+                            value: typeof value === "string"
+                                ? value.substring(0, 160)
+                                : value
+                        };
+                    }));
+
+                    console.log("Çağrı yığını:", trace);
+
+                    console.groupEnd();
+
+                    try {
+                        return Reflect.apply(target, thisArg, args);
+                    } catch (error) {
+                        state.socketTraceErrors++;
+
+                        console.error(
+                            "[KO TRACE] Orijinal socket.send hatası:",
+                            error
+                        );
+
+                        throw error;
+                    }
+                }
+            });
+
+            Object.defineProperty(tracedSend, "__koTraceWrapped", {
+                configurable: false,
+                value: true
+            });
+
+            socketObject.send = tracedSend;
+
+            if (socketObject.send !== tracedSend) {
+                console.warn(
+                    "[KO TRACE] socket.send değiştirilemedi. Nesne salt okunur olabilir."
+                );
+                return false;
+            }
+
+            state.socketTraceInstalled = true;
+
+            console.log(
+                "[KO TRACE] socket.send çağrı izleme başarıyla kuruldu."
+            );
+
+            return true;
+
+        } catch (error) {
+            state.socketTraceErrors++;
+
+            console.error(
+                "[KO TRACE] İzleme kurulum hatası:",
+                error
+            );
+
+            return false;
+        }
+    }
+
+    function handleKoHub(event) {
+        // v6.1: teshis. detail null ise Tampermonkey'nin yalitilmis dunyasi
+        // sayfadaki ko nesnesini goremiyor demektir (bu surum buna bagimli degil).
+        console.log(
+            "[KO TRACKER] ko-hub olayi geldi. detail:",
+            event && event.detail
+        );
+
+        if (!event || !event.detail) {
+            console.warn(
+                "[KO TRACKER] ko-hub detail bos/erisilemez. " +
+                "Komutla gonderim bu surumde dogrudan WebSocket uzerinden yapilir."
+            );
+            return;
+        }
+
+        page.__KO_CAPTURED__ = event.detail;
+        state.hookCaptured = true;
+
+        console.log(
+            "[KO TRACKER] KO arayüzü yakalandı:",
+            Object.keys(event.detail)
+        );
+
+        // socket.send gerçek kaynak kodunu ve çağrı zincirini izle.
+        installSocketSendTrace(event.detail);
+
+        scanHookFunctions(event.detail);
+    }
+
+    // v6.1: { once: true } kaldirildi; bos bir ilk olay sonraki olaylari yutmasin.
+    document.addEventListener("ko-hub", handleKoHub);
+
+    page.koTrackerHooklari = function () {
+        if (!page.__KO_CAPTURED__) {
+            console.warn("[KO TRACKER] KO arayüzü henüz yakalanmadı.");
+            return [];
+        }
+
+        installSocketSendTrace(page.__KO_CAPTURED__);
+
+        return scanHookFunctions(page.__KO_CAPTURED__);
+    };
+
+    page.koTrackerTraceDurum = function () {
+        const captured = page.__KO_CAPTURED__;
+
+        const result = {
+            hookCaptured: state.hookCaptured,
+            socketExists: !!(captured && captured.socket),
+            socketSendExists: !!(
+                captured &&
+                captured.socket &&
+                typeof captured.socket.send === "function"
+            ),
+            socketTraceInstalled: state.socketTraceInstalled,
+            socketTraceCount: state.socketTraceCount,
+            socketTraceErrors: state.socketTraceErrors,
+            socketSendSource: captured &&
+                captured.socket &&
+                typeof captured.socket.send === "function"
+                ? Function.prototype.toString.call(captured.socket.send)
+                : null
+        };
+
+        console.log(
+            "[KO TRACE] Durum:",
+            JSON.stringify(result, null, 2)
+        );
+
+        return result;
+    };
+
+    // --------------------------------------------------
+    // 3. HTTP İSTEK YARDIMCISI
+    // --------------------------------------------------
+
+    function request(method, path, data, callback) {
+        const options = {
+            method: method,
+            url: BASE_URL + path,
+            timeout: 5000,
+
+            headers: {
+                "Accept": "application/json"
+            },
+
+            onload: function (response) {
+                let result = {};
+
+                try {
+                    result = response.responseText
+                        ? JSON.parse(response.responseText)
+                        : {};
+                } catch (error) {
+                    result = { raw: response.responseText };
+                }
+
+                state.lastResponse = {
+                    status: response.status,
+                    data: result
+                };
+
+                if (response.status >= 200 && response.status < 300) {
+                    state.lastError = null;
+
+                    if (callback) {
+                        callback(null, result, response.status);
+                    }
+                } else {
+                    state.lastError = "HTTP " + response.status;
+
+                    if (callback) {
+                        callback(state.lastError, result, response.status);
+                    }
+                }
+            },
+
+            onerror: function () {
+                state.ready = false;
+                state.lastError = "Yerel sunucuya bağlanılamadı.";
+
+                if (callback) {
+                    callback(state.lastError, null, 0);
+                }
+            },
+
+            ontimeout: function () {
+                state.lastError = "HTTP zaman aşımı.";
+
+                if (callback) {
+                    callback(state.lastError, null, 0);
+                }
+            }
+        };
+
+        if (data !== null && data !== undefined) {
+            options.headers["Content-Type"] = "application/json";
+            options.data = JSON.stringify(data);
+        }
+
+        GM_xmlhttpRequest(options);
+    }
+
+    // --------------------------------------------------
+    // 4. BAĞLANTI TESTİ
+    // --------------------------------------------------
+
+    page.koTrackerBaglantiTest = function () {
+        request("GET", "/health", null, function (error, result, status) {
+            if (error) {
+                console.error("[KO TRACKER] Bağlantı hatası:", error);
+                return;
+            }
+
+            state.ready = result.ok === true;
+            state.connectedAt = state.ready ? Date.now() : null;
+
+            console.log("[KO TRACKER] HTTP bağlantısı:", status, result);
+        });
+    };
+
+    // --------------------------------------------------
+    // 5. PYTHON'A MESAJ GÖNDERME
+    // --------------------------------------------------
+
+    page.koTrackerMesajGonder = function (data, callback) {
+        if (!data || typeof data !== "object") {
+            console.error("[KO TRACKER] Geçersiz mesaj.");
+            return;
+        }
+
+        request("POST", "/bridge", data, function (error, result) {
+            if (error) {
+                state.failed++;
+
+                if (callback) callback(error, result);
+                return;
+            }
+
+            state.sent++;
+
+            if (callback) callback(null, result);
+        });
+    };
+
+    // --------------------------------------------------
+    // 6. WEBSOCKET OLAYLARI
+    // --------------------------------------------------
+
+    function reportSocketEvent(type, socket, extra) {
+        const url = String(socket.url || "");
+
+        if (!url.includes("/tcp/")) {
+            return;
+        }
+
+        const socketId = socketIds.get(socket);
+
+        state.websocketEvents++;
+
+        page.koTrackerMesajGonder({
+            type: type,
+            source: "tampermonkey",
+            socket_id: socketId,
+            url: url,
+            readyState: socket.readyState,
+            timestamp: Date.now(),
+            detail: extra || null
+        });
+    }
+
+    // --------------------------------------------------
+    // 7. WEBSOCKET VERİ BİLGİSİ
+    // --------------------------------------------------
+
+    function getDataInfo(data) {
+        let bytes = null;
+        let dataType = typeof data;
+
+        if (typeof data === "string") {
+            dataType = "String";
+            bytes = new TextEncoder().encode(data);
+
+        } else if (data instanceof ArrayBuffer) {
+            dataType = "ArrayBuffer";
+            bytes = new Uint8Array(data);
+
+        } else if (ArrayBuffer.isView(data)) {
+            dataType = data.constructor.name;
+
+            bytes = new Uint8Array(
+                data.buffer,
+                data.byteOffset,
+                data.byteLength
+            );
+
+        } else if (data instanceof Blob) {
+            return {
+                dataType: "Blob",
+                byteLength: data.size,
+                dataBase64: null,
+                dataHex: null
+            };
+        }
+
+        if (!bytes) {
+            return {
+                dataType: dataType,
+                byteLength: -1,
+                dataBase64: null,
+                dataHex: null
+            };
+        }
+
+        let binary = "";
+
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+            const chunk = bytes.subarray(
+                i,
+                Math.min(i + 0x8000, bytes.length)
+            );
+
+            binary += String.fromCharCode(...chunk);
+        }
+
+        return {
+            dataType: dataType,
+            byteLength: bytes.length,
+            dataBase64: btoa(binary),
+            dataHex: Array.from(bytes, function (byte) {
+                return byte.toString(16).padStart(2, "0");
+            }).join(" ")
+        };
+    }
+
+    // --------------------------------------------------
+    // 8. WEBSOCKET KAYIT KUYRUĞU
+    // --------------------------------------------------
+
+    function flushSendRecords() {
+        if (!pendingSendRecords.length || !state.ready) {
+            return;
+        }
+
+        const records = pendingSendRecords.splice(0, 100);
+
+        page.koTrackerMesajGonder({
+            type: "websocket_send_batch",
+            source: "tampermonkey",
+            count: records.length,
+            records: records,
+            timestamp: Date.now()
+        }, function (error) {
+            if (!error) {
+                state.websocketSendReports++;
+            }
+        });
+    }
+
+    function queueSendRecord(record) {
+        pendingSendRecords.push(record);
+
+        if (pendingSendRecords.length > 1000) {
+            pendingSendRecords.splice(
+                0,
+                pendingSendRecords.length - 1000
+            );
+        }
+    }
+
+    // --------------------------------------------------
+    // 9. WEBSOCKET SEND HOOK
+    // --------------------------------------------------
+
+    function installWebSocketSendHook(NativeWebSocket) {
+        const proto = NativeWebSocket.prototype;
+
+        if (proto.__koTrackerSendWrapped) {
+            return;
+        }
+
+        const nativeSend = proto.send;
+
+        function trackedSend(data) {
+            const url = String(this.url || "");
+
+            if (url.includes("/tcp/")) {
+                const socketId = socketIds.get(this);
+
+                state.websocketSendCount++;
+                state.activeTcpSocketId = socketId || null;
+
+                const sendNumber = state.websocketSendCount;
+                const timestamp = Date.now();
+                const injectedNow = injecting;
+
+                if (!injectedNow && socketId) {
+                    data = shiftGameFrame(socketId, data);
+                }
+                const stack = new Error(
+                    "WebSocket.send trace"
+                ).stack || null;
+
+                function saveRecord(info) {
+                    queueSendRecord({
+                        timestamp: timestamp,
+                        socket_id: socketId || null,
+                        url: url,
+                        dataType: info.dataType,
+                        byteLength: info.byteLength,
+                        dataBase64: info.dataBase64 || null,
+                        dataHex: info.dataHex || null,
+                        sendNumber: sendNumber,
+                        injected: injectedNow,
+                        stack: stack
+                    });
+                }
+
+                if (data instanceof Blob) {
+                    data.arrayBuffer()
+                        .then(function (buffer) {
+                            saveRecord(getDataInfo(buffer));
+                        })
+                        .catch(function (error) {
+                            console.error(
+                                "[KO TRACKER] Blob kayıt hatası:",
+                                error
+                            );
+                        });
+                } else {
+                    saveRecord(getDataInfo(data));
+                }
+            }
+
+            return nativeSend.call(this, data);
+        }
+
+        Object.defineProperty(proto, "send", {
+            configurable: true,
+            writable: true,
+            value: trackedSend
+        });
+
+        Object.defineProperty(proto, "__koTrackerSendWrapped", {
+            configurable: false,
+            value: true
+        });
+
+        console.log("[KO TRACKER] WebSocket.send hook kuruldu.");
+    }
+
+    // --------------------------------------------------
+    // 10. WEBSOCKET TAKİP KURULUMU
+    // --------------------------------------------------
+
+    function installWebSocketMonitor() {
+        const NativeWebSocket = page.WebSocket;
+
+        if (!NativeWebSocket || NativeWebSocket.__koTrackerWrapped) {
+            return;
+        }
+
+        installWebSocketSendHook(NativeWebSocket);
+
+        const TrackedWebSocket = new Proxy(NativeWebSocket, {
+            construct: function (target, args) {
+                const socket = Reflect.construct(target, args, target);
+                const url = String(args[0] || "");
+
+                if (url.includes("/tcp/")) {
+                    const id = "ko-ws-" + (++socketCounter);
+
+                    socketIds.set(socket, id);
+                    socketsById.set(id, socket);
+
+                    socket.addEventListener("message", function (ev) {
+                        captureServerKey(id, ev.data);
+                    });
+
+                    reportSocketEvent("websocket_created", socket);
+
+                    socket.addEventListener("open", function () {
+                        state.activeTcpSocketId = id;
+                        reportSocketEvent("websocket_opened", socket);
+                    });
+
+                    socket.addEventListener("close", function (event) {
+                        if (state.activeTcpSocketId === id) {
+                            state.activeTcpSocketId = null;
+                        }
+
+                        if (socketsById.get(id) === socket) {
+                            socketsById.delete(id);
+                            offsetState.delete(id);
+                        }
+
+                        reportSocketEvent("websocket_closed", socket, {
+                            code: event.code,
+                            reason: event.reason,
+                            wasClean: event.wasClean
+                        });
+                    });
+
+                    socket.addEventListener("error", function () {
+                        reportSocketEvent("websocket_error", socket);
+                    });
+                }
+
+                return socket;
+            }
+        });
+
+        Object.defineProperty(TrackedWebSocket, "__koTrackerWrapped", {
+            value: true
+        });
+
+        page.WebSocket = TrackedWebSocket;
+
+        console.log("[KO TRACKER] WebSocket durum takibi kuruldu.");
+    }
+
+    // --------------------------------------------------
+    // 11. OYUN SOCKET'İNE KOMUTLA VERİ GÖNDERME
+    // --------------------------------------------------
+    // v6.1: ko.socket.send(id, ...) oyunun kendi ic kimligini bekler; bizim
+    // "ko-ws-N" kimligimizle eslesmez ve ko-hub olayi yalitilmis dunyada
+    // gorunmeyebilir. Bu yuzden dogrudan yakalanan gercek WebSocket ornegine
+    // Uint8Array gonderiyoruz (oyunun kendi gonderimleriyle ayni bicim).
+
+    function base64ToBytes(b64) {
+        const binary = atob(b64);
+        const bytes = new Uint8Array(binary.length);
+
+        for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+        }
+
+        return bytes;
+    }
+
+    function sendThroughGameSocket(socketId, dataBase64) {
+        if (typeof dataBase64 !== "string" || !dataBase64.length) {
+            throw new Error("data_base64 boş veya geçersiz.");
+        }
+
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(dataBase64)) {
+            throw new Error("Base64 veri formatı geçersiz.");
+        }
+
+        if (!socketId || socketId !== state.activeTcpSocketId) {
+            throw new Error("Aktif oyun socket ID eşleşmedi.");
+        }
+
+        const ws = socketsById.get(socketId);
+
+        if (!ws) {
+            throw new Error("Oyun WebSocket örneği bulunamadı: " + socketId);
+        }
+
+        if (ws.readyState !== 1) {
+            throw new Error(
+                "Oyun WebSocket açık değil (readyState=" + ws.readyState + ")."
+            );
+        }
+
+        const bytes = base64ToBytes(dataBase64);
+        const last = bytes.length - 1;
+
+        // 9 bayt dis baslik + AA 55 ... 55 AA
+        if (
+            bytes.length < 15 ||
+            bytes[0] !== 3 ||
+            bytes[9] !== 0xAA || bytes[10] !== 0x55 ||
+            bytes[last - 1] !== 0x55 || bytes[last] !== 0xAA
+        ) {
+            throw new Error("Çerçeve biçimi geçersiz (AA55 ... 55AA bekleniyordu).");
+        }
+
+        const st = getOffsetState(socketId);
+
+        if (st.next === null) {
+            throw new Error("Akış ofseti bilinmiyor; oyundan çerçeve bekleniyor.");
+        }
+
+        // v6.3: Python'un (bayat) govde sayacini yok say; gonderim aninda damgala.
+        if (!st.key) {
+            throw new Error("Oturum anahtarı henüz alınamadı (sunucunun ilk paketi görülmedi).");
+        }
+
+        if (st.broken) {
+            throw new Error("Akış durumu bozuk: " + st.brokenReason);
+        }
+
+        if (st.lastCounter === null) {
+            throw new Error("Oyunun paket sayacı bilinmiyor; oyundan çerçeve bekleniyor.");
+        }
+
+        const parts = frameParts(bytes);
+
+        if (!parts) {
+            throw new Error("Çerçeve tek paketli değil.");
+        }
+
+        const plain = decryptBody(bytes, parts, st.key);
+
+        if (!plain) {
+            throw new Error("Çerçevenin CRC'si doğrulanamadı (anahtar uyuşmuyor).");
+        }
+
+        const newCounter = (st.lastCounter + 1) >>> 0;
+        encryptBodyInto(bytes, parts, plain, newCounter, st.key);
+
+        // Python'in tahmin ettigi basligi yok say; gercek akis ofsetini yaz.
+        const offset = st.next;
+        const advance = bytes.length - 9;
+        writeU32(bytes, 1, offset);
+
+        state.socketSendAttempts++;
+
+        injecting = true;
+
+        try {
+            ws.send(bytes);
+        } finally {
+            injecting = false;
+        }
+
+        // Basarili: akis ilerledi, oyunun sonraki paketleri bu kadar kayacak.
+        st.next = (offset + advance) >>> 0;
+        st.shift = (st.shift + advance) >>> 0;
+        st.injectedBytes += advance;
+        st.lastCounter = newCounter;
+        st.counterShift = (st.counterShift + 1) >>> 0;
+
+        state.socketSendSuccess++;
+
+        return {
+            socket_id: socketId,
+            via: "websocket",
+            byte_length: bytes.length,
+            ready_state: ws.readyState,
+            offset: offset,
+            shift: st.shift,
+            counter: newCounter,
+            invoked: true
+        };
+    }
+
+    page.koTrackerSocketGonder = function (socketId, dataBase64) {
+        try {
+            const result = sendThroughGameSocket(socketId, dataBase64);
+
+            console.log(
+                "[KO TRACKER] Socket send çağrısı yapıldı:",
+                result
+            );
+
+            return result;
+        } catch (error) {
+            state.socketSendErrors++;
+
+            console.error(
+                "[KO TRACKER] Socket send hatası:",
+                error.message
+            );
+
+            return {
+                invoked: false,
+                error: error.message
+            };
+        }
+    };
+
+    // --------------------------------------------------
+    // 12. KOMUT SONUCU
+    // --------------------------------------------------
+
+    function sendCommandResult(command, success, message, details) {
+        page.koTrackerMesajGonder({
+            type: "command_result",
+            command_id: command.id,
+            command_type: command.type,
+            success: success,
+            message: message,
+            details: details || null,
+            timestamp: Date.now()
+        }, function (error) {
+            if (!error) {
+                state.commandResults++;
+            }
+        });
+    }
+
+    // --------------------------------------------------
+    // 13. KOMUT İŞLEME
+    // --------------------------------------------------
+
+    function processCommand(command) {
+        if (!command || !command.id || !command.type) {
+            console.warn("[KO TRACKER] Geçersiz komut:", command);
+            return;
+        }
+
+        state.commandsReceived++;
+
+        if (command.type === "bridge_ping") {
+            sendCommandResult(
+                command,
+                true,
+                "Tarayıcı ve HTTP köprüsü aktif."
+            );
+            return;
+        }
+
+        if (command.type === "socket_send") {
+            const payload = command.payload || {};
+
+            try {
+                const result = sendThroughGameSocket(
+                    payload.socket_id,
+                    payload.data_base64
+                );
+
+                sendCommandResult(
+                    command,
+                    true,
+                    "Oyun WebSocket'ine paket gönderildi. offset=" +
+                    result.offset + " shift=" + result.shift +
+                    " counter=" + result.counter,
+                    result
+                );
+            } catch (error) {
+                state.socketSendErrors++;
+
+                sendCommandResult(
+                    command,
+                    false,
+                    error.message
+                );
+            }
+
+            return;
+        }
+
+        sendCommandResult(
+            command,
+            false,
+            "Desteklenmeyen komut: " + command.type
+        );
+    }
+
+    // --------------------------------------------------
+    // 14. PYTHON KOMUT KUYRUĞU
+    // --------------------------------------------------
+
+    function pollCommands() {
+        if (commandPolling || !state.ready) {
+            return;
+        }
+
+        commandPolling = true;
+
+        request("GET", "/commands", null, function (error, result) {
+            commandPolling = false;
+
+            if (error) {
+                return;
+            }
+
+            const commands = Array.isArray(result.commands)
+                ? result.commands
+                : [];
+
+            commands.forEach(processCommand);
+        });
+    }
+
+    function startCommandPolling() {
+        if (pollTimer !== null) {
+            clearInterval(pollTimer);
+        }
+
+        pollCommands();
+
+        pollTimer = setInterval(pollCommands, 1000);
+    }
+
+    // --------------------------------------------------
+    // 15. DURUM BİLGİSİ
+    // --------------------------------------------------
+
+    page.koTrackerDurum = function () {
+        const result = {
+            version: "6.3",
+            bridgeUrl: BASE_URL,
+            ready: state.ready,
+            lastError: state.lastError,
+            lastResponse: state.lastResponse,
+            sentMessages: state.sent,
+            failedMessages: state.failed,
+            commandsReceived: state.commandsReceived,
+            commandResults: state.commandResults,
+            websocketEvents: state.websocketEvents,
+            websocketSendCount: state.websocketSendCount,
+            websocketSendReports: state.websocketSendReports,
+            socketSendAttempts: state.socketSendAttempts,
+            socketSendSuccess: state.socketSendSuccess,
+            socketSendErrors: state.socketSendErrors,
+            pendingSendRecords: pendingSendRecords.length,
+            activeTcpSocketId: state.activeTcpSocketId,
+            trackedSockets: Array.from(socketsById.keys()),
+            streamOffsets: Array.from(offsetState.entries()).map(function (e) {
+                return {
+                    id: e[0], next: e[1].next, shift: e[1].shift,
+                    mismatches: e[1].mismatches, hasKey: !!e[1].key,
+                    lastCounter: e[1].lastCounter, counterShift: e[1].counterShift,
+                    counterMismatches: e[1].counterMismatches,
+                    broken: e[1].broken, brokenReason: e[1].brokenReason
+                };
+            }),
+            hookCaptured: state.hookCaptured,
+            hookFunctionCount: state.hookFunctionCount,
+            socketTraceInstalled: state.socketTraceInstalled,
+            socketTraceCount: state.socketTraceCount,
+            socketTraceErrors: state.socketTraceErrors,
+            connectedAt: state.connectedAt
+        };
+
+        console.log(JSON.stringify(result, null, 2));
+
+        return result;
+    };
+
+    // --------------------------------------------------
+    // 16. TEST MESAJI
+    // --------------------------------------------------
+
+    page.koTrackerTestMesaji = function () {
+        page.koTrackerMesajGonder({
+            type: "bridge_test",
+            source: "tampermonkey",
+            version: "6.3",
+            message: "KO Tracker HTTP köprüsü çalışıyor.",
+            timestamp: Date.now()
+        });
+    };
+
+    // --------------------------------------------------
+    // 17. SUNUCU MESAJLARINI OKU
+    // --------------------------------------------------
+
+    page.koTrackerMesajlariOku = function () {
+        request("GET", "/messages", null, function (error, result) {
+            if (error) {
+                console.error("[KO TRACKER] Mesaj okuma hatası:", error);
+                return;
+            }
+
+            console.table(result.messages || []);
+        });
+    };
+
+    // --------------------------------------------------
+    // 18. KISA YOLLAR
+    // --------------------------------------------------
+
+    page.koTracker = {
+        baglan: page.koTrackerBaglantiTest,
+        gonder: page.koTrackerMesajGonder,
+        test: page.koTrackerTestMesaji,
+        oku: page.koTrackerMesajlariOku,
+        durum: page.koTrackerDurum,
+        hooklari: page.koTrackerHooklari,
+        socketGonder: page.koTrackerSocketGonder,
+        traceDurum: page.koTrackerTraceDurum
+    };
+
+    // --------------------------------------------------
+    // 19. BAŞLAT
+    // --------------------------------------------------
+
+    installWebSocketMonitor();
+
+    sendFlushTimer = setInterval(flushSendRecords, 250);
+
+    window.addEventListener("pagehide", function () {
+        flushSendRecords();
+
+        if (sendFlushTimer !== null) {
+            clearInterval(sendFlushTimer);
+        }
+
+        if (pollTimer !== null) {
+            clearInterval(pollTimer);
+        }
+    });
+
+    setTimeout(function () {
+        page.koTrackerBaglantiTest();
+
+        setTimeout(function () {
+            startCommandPolling();
+        }, 500);
+    }, 1500);
+
+    console.log("[KO TRACKER] Tampermonkey v6.3 hazır.");
+
+})();
