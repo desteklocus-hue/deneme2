@@ -1429,3 +1429,53 @@ Bu dosyada kutu slot miktarını `0x24` yanıtından alan, miktarı değiştiren
 - **Kesin:** İstemcinin yerel kutu açma mesafe sınırı 20 birimdir.
 - **Açık:** `0x24` içeriğindeki miktar ile `0x26` alma yanıtındaki miktarın sunucu tarafındaki ilişkisi.
 - **Açık:** `0x26` içindeki status ve slot değerlerinin protokol genelindeki anlamı; mevcut kaynak yalnızca istemcinin `result=1` dalındaki davranışını gösterir.
+
+
+## On üçüncü aşama — Tracker miktar alanlarını dönüştürmüyor; AutoLoot sonuç miktarını durum kaydına taşımıyor
+
+- İnceleme tarihi: 2026-12-08.
+- Kanıt kaynağı: Depodaki `tracker.py`, `LiveAnalyzer.process()`, `LiveAnalyzer._dispatch()` ve `AutoLootManager` kodu.
+- Kapsam: Tracker'ın 0x24/0x26 miktarlarını nasıl çözdüğü ve otomasyon katmanının bu alanları nasıl kullandığı.
+
+### 1. LiveAnalyzer ham miktarları ayrı ayrı okuyor
+
+Gelen `0x24` dalında:
+- Altı slotun her biri `struct.unpack_from("<Ih", payload, offset)` ile çözülür.
+- İlk alan item ID (`uint32`), ikinci alan miktar (`int16`).
+- `offset = 1 + index * 6` olduğundan her slot altı bayttır.
+- Bundle ID payload offset 37'den, status offset 41'den okunur.
+
+Gelen `0x26` dalında:
+- Status `payload[1]` üzerinden okunur.
+- Status 1/2/5 için item ID ve slot alanları çözülür.
+- Status 2 dışında miktar `struct.unpack_from("<h", payload, 7)` ile okunur.
+- Ardından total_gold ve bundle ID okunur.
+
+Her iki dal da miktarı payload'dan doğrudan okur. Bu iki dal arasında `0x24` miktarını `0x26` miktarına çeviren, çarpan uygulayan veya miktarları toplayan bir kod yoktur.
+
+### 2. Ham payload ayrıca hex olarak kaydediliyor
+
+`_dispatch()`, opcode dallarına girmeden önce her çözümlenmiş payload için yön, opcode, uzunluk ve `payload.hex(" ")` değerini `decoded_packets` listesine ekler. Bu nedenle event alanları ile aynı paketin ham çözümlenmiş baytları karşılaştırılabilir. 682180 örneğinde paylaşılan 0x24 ve 0x26 ham payload'ları ile event miktarları eşleşmiştir.
+
+### 3. AutoLootManager miktar sonucunu envanter benzeri bir kayda yazmıyor
+
+`AutoLootManager._contents()`, 0x24 slot miktarını `items[slot]["amount"]` alanında saklar.
+
+`_item_result()` ise gelen 0x26 sonucunu item ID, bundle ID, slot ve result üzerinden eşleştirir. Başarı kabul ettiği sonuçlarda ilgili slotu `items` sözlüğünden kaldırır; event içindeki `amount` değerini item kaydına veya ayrı bir alınan-eşya geçmişine kopyalamaz.
+
+Bunun sonucu:
+- Tracker'ın paket/event katmanında 0x26 miktarı mevcuttur.
+- Ancak mevcut AutoLoot durum modeli, başarılı alma sonrası miktarı kalıcı bir sonuç alanı olarak saklamaz; slotu kaldırır.
+- Bu, 1→7 farkının nedeni değildir. Yalnızca Tracker'ın otomasyon durumunda sunucu tarafından dönen miktarın sonradan görünürlüğünü kaybettiren bir tasarım sınırlamasıdır.
+
+### 4. Sonuç ve açık soru
+
+- **Kesin:** Tracker'ın parser'ı 0x24 ve 0x26 miktarlarını ayrı payload alanlarından doğrudan okur.
+- **Kesin:** Parser içinde 1'i 7 yapan bir dönüşüm yoktur.
+- **Kesin:** 0x26 amount değeri AutoLootManager'ın başarılı alma sonrası item durum kaydında saklanmaz.
+- **Açık:** Sunucunun 0x24'teki miktar ile 0x26'daki miktara verdiği oyun mantığı anlamı ve neden farklı değerler gönderdiği.
+- **Açık:** Bu örnekteki 7'nin sunucunun verdiği gerçek envanter miktarı mı, yoksa protokolde başka bir anlamı olan miktar alanı mı olduğu. İstemci kodu bu değeri envanter count alanına atar; bu tek başına sunucu semantiğini açıklamaz.
+
+### 5. Takip için teknik sonuç
+
+Miktar farkını araştırırken yeniden paket yakalamaya veya parser'ı değiştirmeye gerek yok. Mevcut kayıt zaten her iki ham payload'ı içeriyor. İleride Tracker tarafında iyileştirme yapılacaksa, başarılı `item_get_result` olaylarının `amount`, `slot`, `item_id`, `bundle_id` ve `result` alanları ayrı bir sonuç geçmişinde korunmalıdır. Bu, gözlemlenebilirliği artırır; oyun istemcisinin gönderim/oturum akışına müdahale gerektirmez.
