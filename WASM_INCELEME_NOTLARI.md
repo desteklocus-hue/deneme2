@@ -1912,3 +1912,101 @@ Bir sonraki hedef KO_HUB.session nesnesinin sınırlı yüzeyini çıkarmaktır.
 - Henüz kanıtlanmadı: Runtime/hub içinden çalışan SceneTree/root Node veya karakter nesnesine erişim.
 - Henüz kanıtlanmadı: Bu nesne üzerinden gerçek `Net.send(writer)` ya da `_conn.send_payload(writer.data)` çağrısını güvenli biçimde tetikleyebilen bir JS API.
 - Bir sonraki ve tek gerekli deney, oyun açıkken `godot_runtime_probe.js` içeriğini Chrome DevTools Console'da çalıştırıp `[KO RUNTIME PROBE - READ ONLY]` çıktısını almaktır. Çıktı gelmeden yeni bir paket gönderim yöntemi veya oyun nesnesi varmış gibi raporlanmayacaktır.
+
+
+## Yirmi ikinci aşama — WASM fonksiyon tablosu ve PackedByteArray aktarım import'u
+
+- İnceleme tarihi: 2026-12-09.
+- Kaynak: Kullanıcının canlı Worker/DevTools oturumunda paylaştığı `__KO_A_MODULE__`, `__ko_wasm_instance` ve `__ko_wasm_instance.exports.Uf` çıktıları.
+- Bu aşama yalnızca gözlemlenen JavaScript glue kodunu ve WASM export/tablo yapısını kaydeder; oyun fonksiyonu çağrısı veya paket gönderimi denemesi yapılmamıştır.
+
+### 1. `sf` fonksiyonunun gerçek görevi
+
+Canlı modülde `__KO_A_MODULE__.sf` şu implementasyonla gözlemlendi:
+
+```js
+function _godot_js_wrapper_object_transfer_buffer(
+  p_id, p_byte_arr, p_byte_arr_write, p_callback
+) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(
+      184, 0, 1, p_id, p_byte_arr, p_byte_arr_write, p_callback
+    );
+
+  let obj = GodotJSWrapper.get_proxied_value(p_id);
+  if (!GodotJSWrapper.isBuffer(obj)) return;
+
+  if (ArrayBuffer.isView(obj) && !(obj instanceof Uint8Array))
+    obj = new Uint8Array(obj.buffer);
+  else if (obj instanceof ArrayBuffer)
+    obj = new Uint8Array(obj);
+
+  const resizePackedByteArrayAndOpenWrite =
+    GodotRuntime.get_func(p_callback);
+
+  const bytesPtr = resizePackedByteArrayAndOpenWrite(
+    p_byte_arr, p_byte_arr_write, obj.length
+  );
+
+  (growMemViews(), HEAPU8).set(obj, bytesPtr);
+}
+```
+
+Bu gözlemden kesinleşenler:
+
+- `sf` fonksiyonu dört parametre alır (`sf.length === 4`).
+- `p_id`, `GodotJSWrapper.get_proxied_value(p_id)` ile çözülen mevcut JavaScript buffer proxy kimliğidir.
+- Çözülen nesne `GodotJSWrapper.isBuffer(obj)` kontrolünden geçmezse fonksiyon aktarımı yapmadan döner.
+- `ArrayBuffer` veya uygun `ArrayBufferView`, `Uint8Array` görünümüne dönüştürülür.
+- `p_callback`, `GodotRuntime.get_func(p_callback)` ile bir callback'e çevrilir. Bu callback `p_byte_arr`, `p_byte_arr_write` ve kaynak buffer uzunluğunu alarak PackedByteArray yazma belleğini açar/ayırır.
+- Kaynak byte'lar `HEAPU8.set(obj, bytesPtr)` ile WASM belleğine kopyalanır.
+- Dolayısıyla bu fonksiyon JS buffer → Godot PackedByteArray aktarım köprüsüdür; `Writer` oluşturduğu, `Net.send(writer)` çağırdığı veya ağ gönderimi yaptığı gösterilmemiştir.
+
+### 2. Pthread proxy kodunun anlamı
+
+- `ENVIRONMENT_IS_PTHREAD` dalında `proxyToMainThread(184, 0, 1, ...)` çağrısı vardır.
+- Buradaki `184`, bu glue kodunda pthread ana thread proxy-dispatch çağrısının işlem/dispatch kimliği olarak kullanılır.
+- Bu sayı bir oyun paket opcode'u, `Net.send` çağrı numarası veya ağ gönderim kanıtı değildir.
+- Pthread dalındaki dispatch'in ana thread tarafındaki karşılığı ayrıca çözülmediğinden, proxy işleminin bütün iç akışı bu aşamada kesinleştirilmemiştir.
+
+### 3. Canlı WASM instance export'ları ve `Uf` tablosu
+
+Kullanıcının paylaştığı canlı çıktıda `__ko_wasm_instance.exports` altında 25 export görüldü:
+
+```text
+If, Jf, Kf, Lf, Mf, Nf, Of, Pf, Qf, Rf, Sf, Tf,
+Uf, Vf, Wf, Xf, Yf, Zf, _f, $f, ag, bg, cg, dg, eg
+```
+
+- `Uf`, uzunluğu 86.833 olan bir `WebAssembly.Table` nesnesidir.
+- Kullanıcı tablonun tüm indekslerini taradı: `Uf[0]` değeri `null`; `Uf[1]` ile `Uf[86832]` arasındaki 86.832 giriş fonksiyondur.
+- Bu, `Uf`'un canlı instance'a ait büyük bir WASM fonksiyon tablosu olduğunu doğrular.
+- Ancak yalnızca bu tarama, `GodotRuntime.get_func(p_callback)` implementasyonunun kesin olarak `Uf.get(p_callback)` kullandığını kanıtlamaz. Bu eşleme, glue kodundaki `GodotRuntime.get_func` tanımı görülerek doğrulanmalıdır.
+- Export isimleri minify edilmiştir. Export listesindeki isimlerden tek başına hangi export'un belirli WAT fonksiyon indeksine karşılık geldiği çıkarılamaz.
+
+### 4. Çalıştırılmaması gereken yanlış çağrı
+
+Aşağıdaki deneme geçerli bir aktarım çağrısı olarak doğrulanmamıştır ve kullanılmamalıdır:
+
+```js
+__KO_A_MODULE__.sf(0, rawData, 0, 0);
+__KO_A_MODULE__.sf(1, rawData, 0, 0);
+```
+
+Gerekçe:
+
+- İlk argüman rastgele 0/1 değil, daha önce wrapper tarafından kaydedilmiş geçerli bir buffer proxy kimliği olmalıdır.
+- İkinci ve üçüncü argümanlar keyfî byte dizisi ve sıfır değil, Godot tarafındaki PackedByteArray/write bağlamına ait geçerli değerlerdir.
+- Dördüncü argüman rastgele bir sayı değil, PackedByteArray yazma belleğini açan geçerli callback indeksidir.
+- Bu dört girdinin geçerli değerleri mevcut kanıtlardan çıkarılamamıştır. Yanlış değerlerle çağrı yapmak aktarımı sağlamaz ve hata/etkisiz dönüş oluşturabilir.
+
+### 5. Güncel kesin sonuç ve açık kalanlar
+
+- Kesin: `sf` bir JS buffer'ını mevcut Godot PackedByteArray belleğine kopyalayan transfer import'udur.
+- Kesin: `sf` doğrudan `Writer` veya `Net.send(writer)` arayüzü değildir.
+- Kesin: pthread dalındaki `184` tek başına ağ gönderim anlamına gelmez.
+- Kesin: canlı WASM instance'ın `Uf` export'u 86.833 slotludur; slot 0 null, diğer 86.832 slot fonksiyondur.
+- Henüz kanıtlanmadı: `GodotRuntime.get_func` fonksiyonunun hangi tabloyu ve indeks dönüşümünü kullandığı.
+- Henüz kanıtlanmadı: `sf` üzerinden geçerli bir PackedByteArray oluşturulduktan sonra bunun bir `Writer` nesnesine yerleştirilip `Net.send(writer)` yoluna teslim edilmesi.
+- Henüz kanıtlanmadı: Tarayıcı JavaScript'inden canlı Godot `Net` nesnesine erişip üst seviye gönderim metodunu çağıran bir API.
+- Bu aşama, daha önce raporlanan gerçek WebSocket gönderim zincirini veya `Net.send(writer)` hedefini değiştirmez; yalnızca buffer transfer katmanını açıklığa kavuşturur.
