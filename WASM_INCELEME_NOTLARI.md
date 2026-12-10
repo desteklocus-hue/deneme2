@@ -3061,7 +3061,7 @@ Bu kayıt, çağrının dolaylı function-table dispatch üzerinden gerçekleşt
 
 İlk dönüşüm çağrısı için `$f6705)'e verilen kaynak dizi tabanı `$l4 + 4), indeks 0'dır. Bu nedenle ilk dönüşümün kaynak Variant işaretçisi `$p1)'dir.
 
-İkinci dönüşüm çağrısı için kaynak dizi tabanı `$l4), indeks 0'dır. Bu nedenle ikinci dönüşümün kaynak Variant işaretçisi `$p2)'dir.
+İkinci dönüşüm çağrısı için kaynak dizi tabanı `$l4`, indeks 0'dır. Bu nedenle ikinci dönüşümün kaynak Variant işaretçisi `$p2)'dir.
 
 Her iki çağrıda da `$f6705) ayrı çıktı/cleanup alanları alır. Dönüşlerden sonra:
 
@@ -3084,10 +3084,10 @@ Bu bulgu `$f56629.p1) ve `$f56629.p2)'nin gerçek WebSocket gönderiminde kullan
 
 - Doğrudan `call $f56560) bulunmadı.
 - Doğrudan `call $f56629) bulunmadı.
-- `call_indirect $Uf (type $t6)) biçiminde 76 çağrı noktası bulundu. `$f56560) da `$t6) tipindedir; ancak aynı WASM fonksiyon tipini paylaşmak, bu 76 noktanın herhangi birinin çalışma zamanında slot 475'i çağırdığını kanıtlamaz.
+- `call_indirect $Uf (type $t6)` biçiminde 76 çağrı noktası bulundu. `$f56560) da `$t6) tipindedir; ancak aynı WASM fonksiyon tipini paylaşmak, bu 76 noktanın herhangi birinin çalışma zamanında slot 475'i çağırdığını kanıtlamaz.
 - Bu dolaylı çağrıların hedef indeksi, ilgili çağrı noktalarında stack'e önceden konmuş dinamik bir değer olarak verilir. Yalnızca `call_indirect) satırından veya fonksiyon tipinden slot 475'e ulaşan çağıran belirlenememektedir.
 
-Dolayısıyla slot 475'in `$f56560)'a karşılık geldiği önceki element-table eşlemesi korunur; fakat bu aşamada slot 475'e runtime'da yönelen belirli bir çağıran fonksiyon tespit edilmiş değildir. `i32.const 475) metin eşleşmesi tek başına table index kanıtı sayılmamıştır; WAT'ta aynı sayısal sabit başka amaçlarla da kullanılabilir.
+Dolayısıyla slot 475'in `$f56560)'a karşılık geldiği önceki element-table eşlemesi korunur; fakat bu aşamada slot 475'e runtime'da yönelen belirli bir çağıran fonksiyon tespit edilmiş değildir. `i32.const 475` metin eşleşmesi tek başına table index kanıtı sayılmamıştır; WAT'ta aynı sayısal sabit başka amaçlarla da kullanılabilir.
 
 ### 4. Güncel kesinlik tablosu
 
@@ -3115,4 +3115,3 @@ Bir sonraki inceleme `$f56560)'ın yalnızca `$t6) imzasını paylaşan tüm dol
 3. Bu alanı 475'e eşitleyen nesne kurulumunu veya metod kaydını bul; yalnızca sabit 475 metin aramasıyla sonuç çıkarma.
 4. Çağrı hedefi `$f56560) olarak kanıtlanırsa, çağıranın `$p3) argüman dizisini oluşturan stack/store işlemlerini geriye izle.
 5. İkinci Variant işaretçisi ve tür/payload alanları ancak aynı çağrı yolunda adres ve bellek içeriğiyle eşleştirilirse kesinleştirilsin.
-
