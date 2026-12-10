@@ -29,7 +29,8 @@ from PySide6.QtWebSockets import QWebSocketServer
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QPushButton, QFrame, QStackedWidget,
-    QTableWidget, QTableWidgetItem, QHeaderView, QCheckBox
+    QTableWidget, QTableWidgetItem, QHeaderView, QCheckBox,
+    QLineEdit, QMessageBox
 )
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
@@ -2329,7 +2330,8 @@ class MainWindow(QMainWindow):
         self.game_socket_connected = False
         self.game_socket_url = None
         self.runtime_probe_snapshot = None
-        # Ham transport gönderimi yok; runtime_probe yalnızca salt-okunur tanıdır.
+        # Gönderim, açık kullanıcı onayıyla tarayıcıdaki rtenv.ko.socket adaptörüne
+        # tek seferlik loot_action komutu olarak kuyruğa alınır. Sayaç senkronu garanti edilmez.
         self.tracker_server.message_received.connect(self.handle_bridge_message)
         self.tracker_server.command_result_received.connect(
             self.handle_bridge_command_result
@@ -3009,6 +3011,35 @@ class MainWindow(QMainWindow):
         )
         layout.addWidget(self.bridge_status)
 
+        # Tek seferlik manuel 0x24 sandık açma denemesi.
+        manual_box = QFrame()
+        manual_box.setObjectName("Card")
+        manual_layout = QHBoxLayout(manual_box)
+        manual_layout.setContentsMargins(14, 10, 14, 10)
+
+        manual_label = QLabel("Sandık ID:")
+        self.manual_bundle_id = QLineEdit()
+        self.manual_bundle_id.setPlaceholderText("Örn. 682180")
+        self.manual_bundle_id.setMaximumWidth(180)
+
+        self.manual_open_button = QPushButton("0x24  SANDIK AÇ GÖNDER")
+        self.manual_open_button.setObjectName("Action")
+        self.manual_open_button.clicked.connect(self.send_manual_open_bundle)
+
+        manual_layout.addWidget(manual_label)
+        manual_layout.addWidget(self.manual_bundle_id)
+        manual_layout.addWidget(self.manual_open_button)
+
+        self.manual_send_status = QLabel(
+            "Tek seferlik deneme. Son canlı DATA offset'i kullanılır; "
+            "Godot gönderim kuyruğu/sayaç senkronizasyonu henüz doğrulanmadı."
+        )
+        self.manual_send_status.setObjectName("Subtitle")
+        self.manual_send_status.setWordWrap(True)
+
+        layout.addWidget(manual_box)
+        layout.addWidget(self.manual_send_status)
+
         modules = [
             ("Otomatik SaldÃ„Â±rÃ„Â±", "Hedefe saldÃ„Â±rÃ„Â± kontrolÃƒÂ¼"),
             ("Otomatik YaratÃ„Â±k Arama", "Uygun hedefleri tarama"),
@@ -3047,7 +3078,7 @@ class MainWindow(QMainWindow):
 
             if title == "Otomatik Loot":
                 self.auto_loot_checkbox = QCheckBox(
-                    "Loot takibini etkinleştir (oyuna gönderim kapalı)"
+                    "Otomatik loot olaylarını ve eylem kuyruğunu etkinleştir"
                 )
                 self.auto_loot_checkbox.setChecked(self.auto_loot_enabled)
                 self.auto_loot_checkbox.toggled.connect(
@@ -3056,7 +3087,9 @@ class MainWindow(QMainWindow):
                 box.addWidget(self.auto_loot_checkbox)
 
                 self.auto_loot_status = QLabel(
-                    "Gelen loot olayları izlenir; istemci adına paket gönderilmez."
+                    "Etkinleştirildiğinde uygun loot olayları tarayıcı köprüsüne "
+                    "tekil adaptör komutu olarak gönderilir. Sayaç/kuyruk "
+                    "senkronizasyonu henüz doğrulanmamıştır."
                 )
                 self.auto_loot_status.setObjectName("Subtitle")
                 self.auto_loot_status.setWordWrap(True)
@@ -3070,6 +3103,50 @@ class MainWindow(QMainWindow):
 
 
 
+
+    def send_manual_open_bundle(self):
+        """Tek seferlik 0x24 sandık açma komutunu tarayıcı köprüsüne kuyruğa alır."""
+        raw_id = self.manual_bundle_id.text().strip()
+        try:
+            bundle_id = int(raw_id, 10)
+        except (TypeError, ValueError):
+            QMessageBox.warning(self, "Geçersiz sandık ID", "Pozitif bir tam sayı gir.")
+            return
+
+        if not 0 < bundle_id <= 0xFFFFFFFF:
+            QMessageBox.warning(
+                self, "Geçersiz sandık ID",
+                "Sandık ID 1 ile 4294967295 arasında olmalı."
+            )
+            return
+
+        answer = QMessageBox.question(
+            self,
+            "Tek seferlik gönderim",
+            f"0x24 sandık açma isteği gönderilsin mi?\\n\\n"
+            f"Sandık ID: {bundle_id}\\n"
+            "Bu deneme Godot _up kuyruğunu doğrudan güncellemez. "
+            "Oturum senkronizasyonu doğrulanmamıştır.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        payload = {
+            "action": "open_bundle",
+            "bundle_id": bundle_id
+        }
+        command_id = self.tracker_server.enqueue_command("loot_action", payload)
+        self.manual_open_button.setEnabled(False)
+        self.manual_send_status.setText(
+            f"Komut kuyruğa alındı: {command_id} | Sandık: {bundle_id}. "
+            "Tarayıcı sonucu bekleniyor..."
+        )
+        print(
+            f"[MANUAL LOOT] 0x24 komutu kuyruğa alındı: "
+            f"{command_id} | {payload}"
+        )
 
     def handle_bridge_message(self, message):
         """Tampermonkey koprusu ve oyun WebSocket durumunu yonetir."""
@@ -3264,9 +3341,25 @@ class MainWindow(QMainWindow):
             f"{'OK' if success else 'HATA'} | {detail}"
         )
 
+        if command_type == "loot_action":
+            if hasattr(self, "manual_send_status"):
+                details = message.get("details") or {}
+                if success:
+                    self.manual_send_status.setText(
+                        "ADAPTÖRE VERİLDİ (sunucu kabulü doğrulanmadı) | "
+                        f"Offset: {details.get('usedOffset', '?')} | "
+                        f"Önerilen sonraki offset: {details.get('proposedNextOffset', '?')} | "
+                        f"Socket ID: {details.get('socket_id', '?')}"
+                    )
+                else:
+                    self.manual_send_status.setText(
+                        "GÖNDERİM BAŞARISIZ: " + str(detail)
+                    )
+                self.manual_open_button.setEnabled(True)
+
         if hasattr(self, "bridge_status"):
             if command_type == "loot_action" and success:
-                state = "İSTEMCİ EYLEM API'SİNE AKTARILDI"
+                state = "ADAPTÖR ÇAĞRISI YAPILDI — SUNUCU KABULÜ BEKLENİYOR"
             else:
                 state = "KÖPRÜ KOMUTU TAMAMLANDI" if success else "KÖPRÜ KOMUTU HATASI"
             self.bridge_status.setText(f"{state} | {command_type}: {detail}")
