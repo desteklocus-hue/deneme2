@@ -2124,3 +2124,46 @@ Burada `0x13` = 19 byte, yani tam olarak iç `AA55 ... 55AA` çerçevesinin topl
 ### 4. Önceki notlarla ilişki
 
 Bu aşama, önceki 111.txt özetindeki `0x831C → 0x832F → 0x8342 → 0x8355` örneklerinde görülen +19 davranışını bağımsız bir kaydedilmiş örnekle daha doğrular. Önceki 62 kayıt sayısını veya ACK alanlarının semantiğini yeniden doğruladığı iddia edilmemektedir.
+
+
+## Yirmi altıncı aşama — Loot payload üreticisi ve senkronize olmayan gönderimin engellenmesi
+
+- İnceleme tarihi: 2026-12-10.
+- Güncellenen dosya: `tamperbetik`.
+- Kaynak: Dokuzuncu/onuncu aşamalarda kaydedilmiş gerçek 682180 kutu akışı; yirmi beşinci aşamadaki DATA çerçeve/offset ölçümleri.
+
+### 1. Uygulama payload'larının kesin üretimi
+
+- Kutu açma: `24 + uint32LE(bundle_id)`, toplam 5 byte.
+- Eşya alma: `26 + uint32LE(bundle_id) + uint32LE(item_id)`, toplam 9 byte.
+- Bu biçimler 682180 kutusuna ait ham giden paketlerle doğrulanmıştır:
+  - `24 c4 68 0a 00`
+  - `26 c4 68 0a 00 58 c6 98 16`
+  - `26 c4 68 0a 00 00 e9 a4 35`
+
+### 2. Tam DATA çerçevesi üreticisi
+
+`tamperbetik` içine iki ayrı üretim katmanı eklendi:
+
+- `buildLootApplicationPayload(action, payload)`: doğrulanmış 5/9 byte oyun payload'ını üretir.
+- `buildDataFrame(payloadBytes, offset)`: `03 + uint64LE(offset) + AA55 + uint16LE(payload_length) + payload + 55AA` biçiminde tam DATA frame'i üretir.
+- `page.koTrackerBuildLootFrame(action, payload, offset)` salt üretim/tanı API'sidir; hex, Base64, iç çerçeve uzunluğu ve sonraki offset hesabını döndürür. Ağ gönderimi yapmaz.
+
+### 3. Yanlış doğrudan gönderimin engellenmesi
+
+Önceki `sendLootThroughGameSocket` 5/9 byte uygulama payload'ını Base64 yapıp doğrudan `rtenv.ko.socket.send` fonksiyonuna veriyordu. Bu, gözlenen tam DATA wire formatı değildi ve istemcinin `_up_total` / ACK kuyruğunu güncellemiyordu.
+
+Bu nedenle doğrudan ham uygulama payload'ı gönderimi kaldırıldı. Loot komutu mevcut HTTP komut kuyruğundan geldiğinde fonksiyon artık açık hata döndürerek gönderimi durdurur. Böylece Tracker yanlış formatta paketi sessizce WebSocket'e yollamaz.
+
+### 4. Kesin sınır
+
+- Kesin: uygulama seviyesindeki 0x24 ve 0x26 payload biçimleri.
+- Kesin: kayıtlarda görülen DATA dış çerçeve ve offset artış kuralı.
+- Eklendi: doğru alanları alan, belirtilen offset ile DATA frame'i üreten salt üretici.
+- Henüz tamamlanmadı: canlı Godot transport'un gerçek gönderim kuyruğu, `_up_total`, ACK ve replay durumunu güncelleyen istemci içi çağrı noktasının bulunması/çağrılması.
+- Bu nedenle üretilen DATA frame'i şu an otomatik gönderilmez. Sabit, tahmini veya yalnızca son gözlenen paketten türetilen offset ile gönderim yapılmaz.
+
+### 5. Kod değişikliği
+
+- Commit: `c632d357d0115e64bc97442e482c82ad0d5b8793`.
+- `tamperbetik` dosyası yeniden okundu; eski `socket.send(GAME_SOCKET_ID, base64)` ham payload çağrısının kaldırıldığı ve güvenli durdurma kontrolünün bulunduğu doğrulandı.
