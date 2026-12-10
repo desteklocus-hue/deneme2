@@ -2167,3 +2167,69 @@ Bu nedenle doğrudan ham uygulama payload'ı gönderimi kaldırıldı. Loot komu
 
 - Commit: `c632d357d0115e64bc97442e482c82ad0d5b8793`.
 - `tamperbetik` dosyası yeniden okundu; eski `socket.send(GAME_SOCKET_ID, base64)` ham payload çağrısının kaldırıldığı ve güvenli durdurma kontrolünün bulunduğu doğrulandı.
+
+
+## Yirmi yedinci aşama — 29 byte'lık WebSocket verisinin WASM belleğindeki Base64 karşılığı
+
+- İnceleme tarihi: 2026-12-10.
+- Kanıt kaynağı: Kullanıcının Chrome DevTools üzerinden paylaştığı WASM bellek arama / runtime inceleme çıktısı ve önceki WebSocket gönderim yakalaması.
+- Bu bölüm, 29 byte'lık örnekle ilgili daha önce yapılmış incelemeyi kalıcılaştırır. Aynı bellek araması ve Base64 eşlemesi yeniden yaptırılmamalıdır.
+
+### 1. WASM belleğinde bulunan aday metin
+
+Runtime incelemesinde şu değerler raporlandı:
+
+| Alan | Gözlenen değer |
+|---|---|
+| `candidateAddress` | `0x14EE6A60` |
+| `candidateString` | `A0BBAAAAAAAAqlUOAFfaV28ZyBTEK077COILVao=H` |
+| `methodName` | `s` |
+| `var0Fields` | `[351169120, 7, 40, 0, 0, 0, 0, 366722784]` |
+
+Metin sonundaki `H` karakteri Base64 metninin parçası olarak değerlendirilmedi; bellekte metnin hemen ardından gelen byte olarak ayrıştırıldı. Böylece aday Base64 metni:
+
+```text
+A0BBAAAAAAAAqlUOAFfaV28ZyBTEK077COILVao=
+```
+
+olarak belirlendi.
+
+### 2. WebSocket payload ile eşleşme
+
+- Aday Base64 metni 40 karakterdir ve çözümlemesi 29 byte üretir.
+- Çözülen 29 byte, daha önce WebSocket gönderiminde yakalanan 29 byte'lık veriyle eşleşmiştir.
+- Bu nedenle `0x14EE6A60` adresindeki metin, söz konusu 29 byte'lık WebSocket verisinin Base64 gösterimiyle **içerik bakımından eşleşen** WASM bellek adayıdır.
+- Bu bulgu, önceki aşamada kaydedilen farklı örneğe (`BNmkAAAAAAAA` → 9 byte) ait değildir; 9 byte'lık örnekle karıştırılmamalıdır.
+
+### 3. Aynı wrapper çağrısına ait olma durumu
+
+Bu runtime görüntüsünde `methodName: "s"` ve `var0Fields` değerleri de raporlanmıştır. Ancak raporlanan değerler, tek başlarına `0x14EE6A60` adresinin aynı `$f56560` / `$a.Af` çağrısındaki ikinci Variant'ın string veri alanı olduğunu kanıtlamaz.
+
+Özellikle:
+
+- `$f56560` içindeki `$a.Af` parametre eşlemesi daha önce çözülmüştür: `$p3` argüman sayısı, `$p4` Variant işaretçilerinden oluşan argüman dizisinin adresidir.
+- `var0Fields` içindeki `7` ve `40` değerleri, mevcut kanıtla doğrudan `$p3` ve `$p4` olarak sınıflandırılamaz.
+- `candidateAddress` ile çağrı çerçevesindeki ikinci Variant işaretçisi arasında doğrudan pointer/veri akışı eşlemesi henüz gösterilmemiştir.
+- Önceki aşamada kanıtlanan `obj.send(3, "BNmkAAAAAAAA")` çağrısı ayrı, 9 byte'lık bir örnektir; bu çağrının argümanları 29 byte'lık örneğe genellenemez.
+
+### 4. Güncellenmiş kanıt durumu
+
+**Kesinleşen:**
+- `0x14EE6A60` adresinde 29 byte'lık WebSocket verisiyle Base64 çözümlemesi bakımından eşleşen metin bulundu.
+- Base64 metninin sonundaki `H` karakteri metin dışı komşu byte olarak ayrıldı.
+- Bu örnek, daha önce raporlanan 9 byte'lık `BNmkAAAAAAAA` örneğinden farklıdır.
+
+**Kısmen ilişkilendirilen, ancak doğrudan pointer bağı eksik:**
+- Aday metnin bulunduğu runtime görüntüsünde `methodName: "s"` ve `var0Fields` değerleri de gözlendi.
+
+**Henüz kanıtlanmayan:**
+- `0x14EE6A60` adresinin aynı wrapper çağrısında `obj[method](...args)` fonksiyonuna verilen ikinci argümanın kaynak adresi olması.
+- Bu metnin hangi WASM fonksiyonu / bellek yazma işlemi tarafından oluşturulduğu.
+- Base64 metninin öncesindeki oyun verisi ve olası şifreleme/dönüşüm noktası.
+- Bu 29 byte'lık örneğin belirli bir loot/kutu eylemine ait olduğu.
+
+### 5. Sonraki inceleme için tekrar etmeme kuralı
+
+- 29 byte'lık WebSocket payload yakalaması, Base64 çözümlemesi ve `0x14EE6A60` aday metin eşleşmesi tamamlanmış bulgulardır; yeniden yaptırılmayacaktır.
+- `$f6705` callback eşlemesi, STRING Variant davranışı ve eski 9 byte'lık örnek de önceki aşamalarda belgelenmiştir; tekrar açılmayacaktır.
+- Kalan dar hedef, mevcut runtime kanıtını kullanarak `0x14EE6A60` adresindeki metni ilgili wrapper çağrısının Variant argümanına bağlamak ve metni oluşturan önceki WASM veri akışını bulmaktır.
