@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KO Tracker - Yerel HTTP Koprusu
 // @namespace    KO-Tracker
-// @version      6.6
+// @version      6.7
 // @description  HTTP köprüsü, pasif WebSocket gözlemi ve Godot runtime tanısı
 // @author       KO Tracker
 // @match        https://play.mykoretro.com/*
@@ -914,10 +914,10 @@
     }
 
     // --------------------------------------------------
-    // 11. GÖNDERİM YOK
+    // 11. GÖNDERİM
     // --------------------------------------------------
-    // Bu betik yalnızca gözlem yapar. Oyun WebSocket'ine dışarıdan veri
-    // yazan bir komut veya yardımcı API sunmaz.
+    // Loot komutları, rtenv.ko.socket.send(id, base64) adaptörüne aktarılır.
+    // Ham uygulama payload'ının sunucu tarafından kabul edildiği ayrıca doğrulanmalıdır.
 
     // --------------------------------------------------
     // 12. KOMUT SONUCU
@@ -940,7 +940,99 @@
     }
 
     // --------------------------------------------------
-    // 13. KOMUT İŞLEME
+    // 13. GODOT SOCKET ADAPTER ÜZERİNDEN LOOT GÖNDERİMİ
+    // --------------------------------------------------
+
+    // Runtime incelemesinde gerçek oyun bağlantısı ID=2 olarak doğrulandı.
+    const GAME_SOCKET_ID = 2;
+
+    function uint32LE(value) {
+        const n = Number(value);
+        if (!Number.isSafeInteger(n) || n < 0 || n > 0xFFFFFFFF) {
+            throw new Error("uint32 alanı geçersiz: " + value);
+        }
+        return [
+            n & 0xFF,
+            (n >>> 8) & 0xFF,
+            (n >>> 16) & 0xFF,
+            (n >>> 24) & 0xFF
+        ];
+    }
+
+    function bytesToBase64(bytes) {
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+            binary += String.fromCharCode.apply(
+                null,
+                bytes.slice(i, Math.min(i + 0x8000, bytes.length))
+            );
+        }
+        return btoa(binary);
+    }
+
+    function getGameSocketAdapter() {
+        const engine = page.__KO_ENGINE_INSTANCE__;
+        const runtime = engine && engine.rtenv;
+        const ko = runtime && runtime.ko;
+        const socket = ko && ko.socket;
+
+        if (!socket || typeof socket.send !== "function") {
+            throw new Error("rtenv.ko.socket.send bulunamadı.");
+        }
+
+        if (typeof socket.state !== "function") {
+            throw new Error("socket.state fonksiyonu bulunamadı.");
+        }
+
+        const readyState = socket.state(GAME_SOCKET_ID);
+        if (readyState !== 1) {
+            throw new Error(
+                "Oyun socket'i açık değil. ID=" + GAME_SOCKET_ID +
+                ", readyState=" + readyState
+            );
+        }
+
+        return socket;
+    }
+
+    function sendLootThroughGameSocket(action, payload) {
+        let bytes;
+
+        if (action === "open_bundle") {
+            // Mevcut uygulama protokolü: 0x24 + hedef/mob ID (uint32 LE).
+            bytes = [0x24].concat(uint32LE(payload.mob_id));
+        } else if (action === "get_item") {
+            // Mevcut uygulama protokolü: 0x26 + bundle ID + item ID.
+            bytes = [0x26]
+                .concat(uint32LE(payload.bundle_id))
+                .concat(uint32LE(payload.item_id));
+        } else {
+            throw new Error("Desteklenmeyen loot eylemi: " + action);
+        }
+
+        const socket = getGameSocketAdapter();
+        const base64 = bytesToBase64(bytes);
+
+        // İstenen doğrudan bağlantı: oyun adaptörünün kendi send fonksiyonu.
+        socket.send(GAME_SOCKET_ID, base64);
+
+        return {
+            adapter: "rtenv.ko.socket.send",
+            socket_id: GAME_SOCKET_ID,
+            readyState: 1,
+            action: action,
+            byteLength: bytes.length,
+            payloadHex: bytes.map(function (b) {
+                return b.toString(16).padStart(2, "0");
+            }).join(" "),
+            payloadBase64: base64,
+            invoked: true,
+            serverAccepted: false
+        };
+    }
+
+    // --------------------------------------------------
+    // 14. KOMUT İŞLEME
     // --------------------------------------------------
 
     function processCommand(command) {
@@ -988,14 +1080,6 @@
                 return;
             }
 
-            if (typeof page.koLootAction !== "function") {
-                sendCommandResult(
-                    command, false,
-                    "Godot köprüsü hazır değil: window.koLootAction bulunamadı."
-                );
-                return;
-            }
-
             try {
                 let slot = null;
                 if (action === "get_item") {
@@ -1004,24 +1088,23 @@
                         sendCommandResult(command, false, "Geçersiz eşya slotu.");
                         return;
                     }
-                    page.koLootAction(action, value, slot);
-                } else {
-                    page.koLootAction(action, value);
                 }
+
+                const details = sendLootThroughGameSocket(action, payload);
+
                 sendCommandResult(
                     command, true,
-                    "Eylem Godot köprüsüne aktarıldı; oyun sunucusu onayı bekleniyor.",
-                    {
-                        action: action,
+                    "rtenv.ko.socket.send çağrıldı. Bu sonuç yalnızca adaptör çağrısını doğrular; sunucu kabulü ayrıca beklenir.",
+                    Object.assign(details, {
                         value: value,
                         bundle_id: Number(payload.bundle_id) || 0,
                         slot: slot
-                    }
+                    })
                 );
             } catch (error) {
                 sendCommandResult(
                     command, false,
-                    "Godot köprüsü çağrısı başarısız: " + String(error)
+                    "Oyun socket adaptörüne gönderim yapılamadı: " + String(error)
                 );
             }
             return;
