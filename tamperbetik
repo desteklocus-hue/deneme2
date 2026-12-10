@@ -1119,7 +1119,7 @@
         // live connection. Never guess an offset from an old capture.
         const observedAt = state.lastObservedDataAt;
         const offset = state.lastObservedDataEnd;
-        if (!Number.isSafeInteger(offset) || !observedAt === null ||
+        if (!Number.isSafeInteger(offset) || observedAt === null ||
             (Date.now() - observedAt) > 15000) {
             throw new Error(
                 "Canlı bağlantıda son 15 saniye içinde geçerli DATA offset'i gözlenmedi; gönderim iptal."
