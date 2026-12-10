@@ -2432,3 +2432,65 @@ Bu nedenle `$f576`, bu çağrı yolunda Base64 algoritması değil, String içer
 ### 5. Sonraki dar hedef
 
 Aynı Base64 bellek araması veya WebSocket eşlemesi tekrarlanmayacaktır. Bir sonraki statik/runtime inceleme, `$f6705`'e verilen kaynak Variant'ın oluşturulduğu/atanmış olduğu önceki çağrı noktasına odaklanmalıdır. Canlı çağrıda `$f6705` parametreleri ile `$p2/$p3` çıkışları yakalanmadan `0x14EE6A60` eşlemesi kesin kabul edilmeyecektir.
+
+## Otuz birinci aşama — f6705 doğrudan çağrı noktalarının bulunması ve rolünün daraltılması
+
+- İnceleme tarihi: 2026-12-10.
+- Kaynak: index_wat_part_001.wat–index_wat_part_022.wat dosyalarının tamamında $f6705 sembolü tarandı; çağrı bağlamları index_wat_part_019.wat içinden alındı.
+- Bu aşama 27. aşamadaki 29-byte/Base64 eşleşmesini ve 30. aşamadaki $f6705 STRING dalı çözümünü tekrarlamaz. Amaç, $f6705'in gerçek statik çağrı noktalarını bularak bu fonksiyonun hangi iş için kullanıldığını belirlemektir.
+
+### 1. Bulunan doğrudan çağrı noktaları
+
+Tüm 22 WAT parçasında yapılan sembol taramasında beş adet doğrudan call $f6705 noktası bulundu. Beşinin tamamı index_wat_part_019.wat içindedir:
+
+| WAT parçası / satır | Çağıran fonksiyon | Kullanım |
+|---|---|---|
+| index_wat_part_019.wat:536136 | $f56512 | Bir Variant girdisini dönüştürür; sonucu $a.zf çağrısına verir; gerekirse $f6702 ile geçici sonucu temizler. |
+| index_wat_part_019.wat:543884 | $f56629 | İlk Variant girdisini dönüştürür; $a.Bf çağrısı için hazırlık yapar. |
+| index_wat_part_019.wat:543895 | $f56629 | İkinci Variant girdisini dönüştürür; iki dönüştürülmüş sonucu $a.Bf çağrısına verir. |
+| index_wat_part_019.wat:548873 | $f56705 | Variant girdisini dönüştürür; sonucu $a._b çağrısına verir; gerekirse $f6702 ile temizler. |
+| index_wat_part_019.wat:578793 | $f57024 | Variant girdisini dönüştürür; ardından oluşan String nesnesini $f576 üzerinden byte dizisine aktarır ve $a.Df çağrısına verir. |
+
+Bu taramada index_wat_part_001.wat–index_wat_part_018.wat ve index_wat_part_020.wat–index_wat_part_022.wat içinde doğrudan call $f6705 bulunmadı. Bu ifade yalnızca doğrudan çağrıları kapsar; dolaylı fonksiyon tablosu dispatch'leri ayrı değerlendirilmelidir.
+
+### 2. Çağrı imzasının gerçek kullanımı
+
+$f6705 imzası dört i32 parametredir: kaynak Variant işaretçilerinin bulunduğu dizi tabanı, dizi indeksi, çıktı alanı ve yardımcı çıktı/flag alanı.
+
+Bulunan beş çağrı noktasında ikinci parametre 0 olarak verilir. İlk parametre ise tek bir Variant işaretçisinin bulunduğu yerel dizi/alan tabanıdır. Fonksiyon gövdesindeki p0 + p1 * 4 adresinden Variant işaretçisi alınır. Dolayısıyla bu çağrılarda p1=0, seçilen girdinin ilgili yerel dizideki ilk Variant olduğunu gösterir; Variant'ın STRING türünde olduğunu tek başına göstermez.
+
+### 3. Çağıranların gösterdiği işlevsel rol
+
+- $f56512 ve $f56705, dönüştürülmüş Variant sonucunu $a.* biçimindeki JavaScript köprü yardımcılarına aktarır.
+- $f56629, iki ayrı Variant girdisini aynı yardımcı üzerinden dönüştürüp sonuçları birlikte $a.Bf çağrısına verir.
+- $f57024, dönüştürülmüş String nesnesini daha sonra $f576 ile UTF-8 byte dizisine aktarır. Bu kullanım da $f6705'in Base64 algoritması değil, Variant değerini hedef tür/temsil biçimine dönüştüren genel bir yardımcı olduğunu destekler.
+- $f6705'in STRING dalında $f442 ve $f576 çağrılarının bulunması, yalnızca kaynak Variant'ın tür etiketi STRING dalını seçtiğinde String → UTF-8 dönüşüm yoluna girildiğini gösterir.
+
+Bu çağrı bağlamları $f6705'in genel Variant dönüştürme/JavaScript köprüsü hazırlama rolünü destekler. Hiçbir çağrı bağlamı, $f6705'in 29-byte örnekteki Base64 metnini ürettiğini göstermemektedir.
+
+### 4. 29-byte örneğiyle bağlantı durumu
+
+**Kesinleşen:**
+- $f6705 için beş doğrudan statik çağrı noktası bulundu; hepsi index_wat_part_019.wat içindedir.
+- Çağrıların tamamında seçilen Variant indeksi 0'dır.
+- $f6705 genel Variant dönüştürme yardımcısı olarak farklı JavaScript köprü çağrılarında kullanılmaktadır.
+- $f57024 çağrı yolu, $f6705 sonrası String → UTF-8 byte aktarımının ayrı bir adım olduğunu somut olarak gösterir.
+- $f6705 gövdesindeki STRING dalı, Base64 üretimi değil, $f442 ve $f576 üzerinden String/UTF-8 dönüşümüdür.
+
+**Henüz kanıtlanmayan:**
+- Bu beş çağrı noktasından herhangi birinin 29-byte WebSocket gönderimiyle aynı runtime çağrısı olduğu.
+- Bu çağrılardan herhangi birinde kaynak Variant türünün gerçekten STRING olduğu.
+- 27. aşamadaki 0x14EE6A60 adresinin bu çağrı noktalarından birindeki kaynak Variant veya UTF-8 çıktı adresi olduğu.
+- 29-byte Base64 metnini ilk oluşturan WASM fonksiyonu ve bu fonksiyonun kaynak byte/pointer/length değerleri.
+- $f56560 → $a.Af WebSocket gönderim çağrısının kaynak Variant'ının hangi üretici fonksiyonda oluşturulduğu.
+
+### 5. Sonraki dar hedef
+
+$f6705'in genel Variant dönüştürme rolü ayrıştırılmıştır; yalnızca bu fonksiyonun çağrı noktalarını izleyerek Base64 üreticisi bulunmuş sayılmayacaktır.
+
+Sonraki inceleme, 29-byte örneğin gerçek $f56560 / $a.Af çağrısında kullanılan ikinci argüman Variant'ına odaklanmalıdır:
+1. Aynı gönderim örneğinde $f56560.p4 ile Variant işaretçi dizisinin runtime eşleşmesini yakala.
+2. İkinci Variant'ın gerçek tür etiketini ve String payload pointer/length alanlarını kaydet.
+3. Bu String'in oluşturulduğu çağrı noktasını geriye doğru izle; $f6705 yalnızca runtime pointer eşleşmesi çıkarsa bu zincire dahil edilsin.
+4. Base64 üretici adayı ancak 29-byte örnekle aynı çağrı zincirinde, yazma/pointer/length kanıtıyla doğrulanırsa rapora kesin bulgu olarak eklensin.
+
