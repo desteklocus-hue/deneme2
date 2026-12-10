@@ -2565,14 +2565,14 @@ Kaynak: https://github.com/godotengine/godot/blob/master/platform/web/javascript
 
 **Kesinleşen:**
 - Callback 458'in gerçek hedefi `$f6705`'tir.
-- `$f6705`, `p_args[p_pos]) içinden Variant işaretçisini seçer ve Variant tür koduna göre dönüşüm uygular.
+- `$f6705`, `p_args[p_pos]` içinden Variant işaretçisini seçer ve Variant tür koduna göre dönüşüm uygular.
 - Variant STRING (tür 4) ise Godot String → UTF-8 CharString dönüşümü yapılır.
 - UTF-8 verisinin pointer'ı `r_val` exchange alanına; geçici CharString sahipliği `p_lock` alanına yazılır.
 
 **Henüz kanıtlanmayan:**
 - 29-byte WebSocket gönderiminde callback'in hangi `p_pos` değeriyle çağrıldığı.
 - O çağrıdaki seçilmiş Variant'ın gerçekten tür 4 (STRING) olup olmadığı.
-- STRING kolunda `r_val->p) alanına yazılan pointer'ın `0x14EE6A60` olup olmadığı veya aynı Base64 metnini taşıyıp taşımadığı.
+- STRING kolunda `r_val->p` alanına yazılan pointer'ın `0x14EE6A60` olup olmadığı veya aynı Base64 metnini taşıyıp taşımadığı.
 - Sonraki JavaScript wrapper katmanının bu UTF-8 verisini WebSocket'e hangi biçimde verdiği.
 
 ### 4. Kritik ayrım
@@ -2582,7 +2582,7 @@ Kaynak: https://github.com/godotengine/godot/blob/master/platform/web/javascript
 Dolayısıyla artık aradığımız kontrol noktaları nettir:
 1. Callback 458 / `$f6705` çağrısında `$p0`, `$p1`, `$p2`, `$p3` değerleri.
 2. `$p0 + $p1 * 4` konumundaki Variant işaretçisi ve işaretçinin gösterdiği tür kodu.
-3. STRING kolu çalışıyorsa `*(uint32_t *)$p2` üzerinden alınan `r_val->p) pointer'ı.
+3. STRING kolu çalışıyorsa `*(uint32_t *)$p2` üzerinden alınan `r_val->p` pointer'ı.
 4. Bu pointer'ın `0x14EE6A60` adresi ve 29-byte WebSocket içeriğiyle karşılaştırılması.
 
 Bu kontroller yeni 29-byte yakalama veya Base64 araması değildir; daha önce bulunan gönderimin dönüşüm callback'indeki kaynak ve çıktı pointer'larını ayırt etmeye yöneliktir.
