@@ -3085,12 +3085,29 @@ class MainWindow(QMainWindow):
             self.runtime_probe_snapshot = (
                 snapshot if isinstance(snapshot, dict) else {}
             )
+            socket_entries = self.runtime_probe_snapshot.get("socketEntries", [])
+            if not isinstance(socket_entries, list):
+                socket_entries = []
+            socket_ids = [
+                str(entry.get("id"))
+                for entry in socket_entries
+                if isinstance(entry, dict) and entry.get("id") is not None
+            ]
             print(
                 "[GODOT RUNTIME] "
                 f"Engine={self.runtime_probe_snapshot.get('enginePresent')} | "
                 f"rtenv.ko.socket.send="
-                f"{self.runtime_probe_snapshot.get('socketSendPresent')}"
+                f"{self.runtime_probe_snapshot.get('socketSendPresent')} | "
+                f"adapter_registry="
+                f"{self.runtime_probe_snapshot.get('socketRegistryPresent')} | "
+                f"adapter_socket_ids={socket_ids}"
             )
+            for entry in socket_entries:
+                if isinstance(entry, dict):
+                    print(
+                        "[GODOT SOCKET ENTRY] "
+                        + json.dumps(entry, ensure_ascii=False)
+                    )
 
         if message_type in ("websocket_send_batch", "websocket_receive_batch"):
             records = message.get("records", [])
