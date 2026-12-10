@@ -2558,3 +2558,43 @@ Bu çağrılar, callback olarak tabloya eklenmiş olmasından ayrı olarak, baş
 4. Bu üretim adresi ile `0x14EE6A60` adayını aynı runtime çağrısında pointer ve içerik üzerinden eşleştirmek.
 
 Bu aşama Base64 üreticisini bulmuş sayılmaz. Yeni kesin sonuç, callback 458/459 eşleşmesi ve `$f6705)'in gönderim köprüsündeki gerçek callback konumudur.
+
+
+## Otuz ikinci aşama — Godot 4.5 Base64 API'lerinin kaynak kodla ayrıştırılması
+
+- İnceleme tarihi: 2026-12-10.
+- Kaynaklar:
+  - WASM: `index_wat_part_022.wat` veri bölümü; `raw_to_base64`, `variant_to_base64`, `utf8_to_base64` method adları.
+  - Godot 4.5: `core/core_bind.cpp`, `Marshalls::variant_to_base64` (yaklaşık satır 1301), `Marshalls::raw_to_base64` (yaklaşık satır 1337), `Marshalls::utf8_to_base64` (yaklaşık satır 1360).
+  - Godot 4.5: `core/crypto/crypto_core.cpp`, `CryptoCore::b64_encode_str` (satır 218).
+
+### 1. Üç ayrı Base64 API'sinin kaynak davranışı
+
+- `Marshalls::raw_to_base64(const Vector<uint8_t> &p_arr)` doğrudan `CryptoCore::b64_encode_str(p_arr.ptr(), p_arr.size())` çağırır. Girdi ham byte dizisidir.
+- `Marshalls::variant_to_base64(const Variant &p_var, ...)` önce `encode_variant` ile Variant'ı serileştirir, sonra oluşan byte dizisini `CryptoCore::b64_encode_str` ile kodlar.
+- `Marshalls::utf8_to_base64(const String &p_str)` önce `p_str.utf8()` alır, ardından bu byte dizisini `CryptoCore::b64_encode_str` ile kodlar.
+
+### 2. Ortak Base64 çekirdeği
+
+Godot 4.5 `CryptoCore::b64_encode_str`:
+- Çıktı tamponu için `p_src_len / 3 * 4 + 4 + 1` boyutunu ayırır.
+- `b64_encode` çağrısıyla kodlamayı yaptırır.
+- Çıktının sonuna NUL byte yazar ve String döndürür.
+
+Aynı dosyadaki `CryptoCore::b64_encode`, `mbedtls_base64_encode` fonksiyonuna delegasyon yapar. Böylece kaynak kod tarafındaki gerçek Base64 algoritması sınırı `mbedtls_base64_encode` olarak belirlenmiştir.
+
+### 3. 29-byte örneği için anlamı
+
+- Daha önce kaydedilen Base64 metninin 29 byte'a çözüldüğü bulgusu `raw_to_base64` için uzunluk bakımından uyumludur.
+- Ancak `variant_to_base64` de önce serileştirilmiş byte dizisini kodladığından, yalnızca 29 byte sonucu bu iki API arasında seçim yaptırmaz.
+- `utf8_to_base64` de UTF-8 byte dizisini kodlar; gerçek giriş türü/pointer görülmeden kesin olarak elenemez.
+- WASM veri bölümünde bu üç API adının bulunması, metodların derlenmiş motor imajında mevcut olduğunu gösterir; tek başına 29-byte gönderimde hangisinin çağrıldığını kanıtlamaz.
+
+### 4. Sonraki hedef
+
+1. `Marshalls::_bind_methods` kayıtlarının WASM'deki fonksiyon/metod tablosu hedefini bul.
+2. `CryptoCore::b64_encode_str` / `mbedtls_base64_encode` koduna karşılık gelen WASM fonksiyonunu instruction-pattern ve çağrı ilişkileriyle belirle.
+3. Aynı runtime örneğinde 29-byte kaynak pointer/uzunluğunu bu fonksiyonun giriş parametreleriyle eşleştir.
+4. Üretilen String'in başlangıç adresini `0x14EE6A60` adayıyla karşılaştır.
+
+Bu aşama Base64 kaynak API'lerini ve ortak kodlama çekirdeğini kaynak kod düzeyinde kesinleştirir; WASM fonksiyon numarası ve 29-byte örneğiyle runtime eşleşmesi hâlâ açık araştırma maddeleridir.
