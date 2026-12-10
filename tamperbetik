@@ -33,9 +33,6 @@
         websocketSendReports: 0,
         websocketReceiveCount: 0,
         websocketReceiveReports: 0,
-        socketSendAttempts: 0,
-        socketSendSuccess: 0,
-        socketSendErrors: 0,
         connectedAt: null,
         activeTcpSocketId: null,
         hookCaptured: false,
@@ -836,7 +833,6 @@
 
                         if (socketsById.get(id) === socket) {
                             socketsById.delete(id);
-                            offsetState.delete(id);
                         }
 
                         reportSocketEvent("websocket_closed", socket, {
@@ -1043,9 +1039,6 @@
             websocketReceiveCount: state.websocketReceiveCount,
             websocketReceiveReports: state.websocketReceiveReports,
             pendingReceiveRecords: pendingReceiveRecords.length,
-            socketSendAttempts: state.socketSendAttempts,
-            socketSendSuccess: state.socketSendSuccess,
-            socketSendErrors: state.socketSendErrors,
             pendingSendRecords: pendingSendRecords.length,
             activeTcpSocketId: state.activeTcpSocketId,
             trackedSockets: Array.from(socketsById.keys()),
@@ -1070,7 +1063,7 @@
         page.koTrackerMesajGonder({
             type: "bridge_test",
             source: "tampermonkey",
-            version: "6.3",
+            version: "6.5",
             message: "KO Tracker HTTP köprüsü çalışıyor.",
             timestamp: Date.now()
         });
