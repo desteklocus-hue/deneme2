@@ -2495,3 +2495,94 @@ Bu aşamada `p_args` dizisinin kaynağı ve elemanlarının Variant havuzundaki 
 **Düzeltme:** 28. ve 29. aşamalarda `$f56560.p3` ile `$f56560.p4`'ün görevleri ters yazılmıştı. Bu bölümdeki C++ çağrı imzası ve WAT parametre aktarımı esas alınmalıdır.
 
 **Bir sonraki hedef:** `p_args[1]` işaretçisinin gösterdiği 24-byte Variant kaydının türünü ve STRING ise payload'ının `0x14EE6A60) adresindeki Base64 metniyle bağlantısını çözmek. Base64 metnini veya 29-byte WebSocket örneğini yeniden yakalamak gerekmiyor.
+
+
+## Otuz birinci aşama — callback 458'in STRING dönüşüm kolu ve UTF-8 çıktı alanı
+
+- İnceleme tarihi: 2026-12-10.
+- Kaynak: `index_wat_part_003.wat), `$f6705) fonksiyon gövdesi, dosya içi satır 608347; Godot JavaScriptBridge `JavaScriptObjectImpl::_variant2js) kaynak kodu.
+- Callback 458 → `$f6705) eşlemesi beşinci aşamada zaten fonksiyon tablosu üzerinden kanıtlanmıştı. Bu aşama callback'in STRING kolunu, çıktı ve lock alanlarına kadar açar.
+
+### 1. Callback'in giriş parametreleri
+
+`$f6705) imzası:
+
+```wat
+(func $f6705 (type $t10)
+  (param $p0 i32)
+  (param $p1 i32)
+  (param $p2 i32)
+  (param $p3 i32)
+  (result i32)
+```
+
+Önceden çözülen C++ callback sözleşmesiyle eşleme:
+- `$p0) = `p_args), Variant işaretçileri dizisi.
+- `$p1) = `p_pos), dönüştürülecek argümanın sıfır tabanlı indeksi.
+- `$p2) = `r_val), JavaScript'e aktarılacak dönüşüm değerinin exchange alanı.
+- `$p3) = `p_lock), geçici kaynak sahipliğinin yazıldığı çıktı adresi.
+
+Fonksiyonun başlangıcındaki WAT, `$p_args[p_pos]) erişimini doğrudan yapar:
+
+```wat
+local.get $p0
+local.get $p1
+i32.const 2
+i32.shl
+i32.add
+i32.load
+local.tee $p0
+i32.load
+local.tee $p1
+i32.const 1
+i32.sub
+br_table $B5 $B4 $B3 $B2 $B1
+```
+
+İlk yükleme seçilen Variant işaretçisini, ikinci yükleme Variant tür kodunu alır. Ardından tür koduna göre dönüşüm dalı seçilir.
+
+### 2. STRING türü için somut dönüşüm
+
+Godot Variant tür kodu 4 olan STRING kolu `$B2) dalıdır. Bu dal:
+- Geçici CharString sahipliğini oluşturmak için ayırma/kurulum çağrılarını yapar.
+- Seçilen Variant'ın String içeriğini UTF-8 CharString biçimine dönüştürür.
+- Oluşturulan CharString'ın veri pointer'ını `$p2) ile gösterilen `r_val) exchange alanına yazar.
+- CharString sahibi nesnenin pointer'ını `$p3) ile gösterilen `p_lock) alanına yazar; böylece çağrı tamamlandıktan sonra kaynak doğru callback ile serbest bırakılabilir.
+
+Bu düzen Godot C++ kaynak kodundaki STRING koluyla eşleşir:
+
+```cpp
+case Variant::STRING: {
+    CharString *cs = memnew(CharString(v->operator String().utf8()));
+    r_val->p = (void *)cs->get_data();
+    *p_lock = (void *)cs;
+} break;
+```
+
+Kaynak: https://github.com/godotengine/godot/blob/master/platform/web/javascript_bridge_singleton.cpp
+
+### 3. Bu bulgunun 29-byte gönderim açısından anlamı
+
+**Kesinleşen:**
+- Callback 458'in gerçek hedefi `$f6705)'tir.
+- `$f6705), `p_args[p_pos]) içinden Variant işaretçisini seçer ve Variant tür koduna göre dönüşüm uygular.
+- Variant STRING (tür 4) ise Godot String → UTF-8 CharString dönüşümü yapılır.
+- UTF-8 verisinin pointer'ı `r_val) exchange alanına; geçici CharString sahipliği `p_lock) alanına yazılır.
+
+**Henüz kanıtlanmayan:**
+- 29-byte WebSocket gönderiminde callback'in hangi `p_pos) değeriyle çağrıldığı.
+- O çağrıdaki seçilmiş Variant'ın gerçekten tür 4 (STRING) olup olmadığı.
+- STRING kolunda `r_val->p) alanına yazılan pointer'ın `0x14EE6A60) olup olmadığı veya aynı Base64 metnini taşıyıp taşımadığı.
+- Sonraki JavaScript wrapper katmanının bu UTF-8 verisini WebSocket'e hangi biçimde verdiği.
+
+### 4. Kritik ayrım
+
+`0x14EE6A60) adresinde bulunan Base64 metni, STRING kolundaki kaynak String'in belleğinde de bulunabilir, UTF-8 dönüşümüyle üretilen geçici CharString verisinde de bulunabilir. Yalnızca içerik eşleşmesi bu iki pointer'ın aynı olduğunu kanıtlamaz.
+
+Dolayısıyla artık aradığımız kontrol noktaları nettir:
+1. Callback 458 / `$f6705) çağrısında `$p0), `$p1), `$p2), `$p3) değerleri.
+2. `$p0 + $p1 * 4) konumundaki Variant işaretçisi ve işaretçinin gösterdiği tür kodu.
+3. STRING kolu çalışıyorsa `*(uint32_t *)$p2) üzerinden alınan `r_val->p) pointer'ı.
+4. Bu pointer'ın `0x14EE6A60) adresi ve 29-byte WebSocket içeriğiyle karşılaştırılması.
+
+Bu kontroller yeni 29-byte yakalama veya Base64 araması değildir; daha önce bulunan gönderimin dönüşüm callback'indeki kaynak ve çıktı pointer'larını ayırt etmeye yöneliktir.
