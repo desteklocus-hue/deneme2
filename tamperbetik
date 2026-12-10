@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         KO Tracker - Yerel HTTP Koprusu
 // @namespace    KO-Tracker
-// @version      6.4
-// @description  HTTP koprusu, WebSocket yakalama ve WASM cagri zinciri izleme
+// @version      6.5
+// @description  HTTP köprüsü, pasif WebSocket gözlemi ve Godot runtime tanısı
 // @author       KO Tracker
 // @match        https://play.mykoretro.com/*
 // @run-at       document-start
@@ -42,321 +42,20 @@
         hookFunctionCount: 0,
         socketTraceInstalled: false,
         socketTraceCount: 0,
-        socketTraceErrors: 0
+        socketTraceErrors: 0,
+        runtimeProbe: null
     };
 
     let commandPolling = false;
     let pollTimer = null;
     let sendFlushTimer = null;
     let receiveFlushTimer = null;
+    let runtimeProbeTimer = null;
     let socketCounter = 0;
 
     const socketIds = new WeakMap();
-    // v6.1: id -> gercek oyun WebSocket ornegi (komutla gonderim icin)
+    // Pasif gözlem: socket kimlikleri yalnızca kayıtları ilişkilendirmek için tutulur.
     const socketsById = new Map();
-    // v6.1: kendi gonderdigimiz paketleri kayitlarda isaretlemek icin
-    let injecting = false;
-
-    // v6.2: sunucu, yukari akisin bayt ofsetini dogruluyor.
-    // Dis baslik: 03 | u32 LE ofset | 00 00 00 00. Her cerceveli gonderimde
-    //   ofset(n+1) = ofset(n) + (gonderim_uzunlugu(n) - 9)
-    // Kendi paketimiz akisa girince oyunun sonraki paketlerini ayni miktar
-    // kaydirmamiz gerekir (sadece dis baslik; govdeye dokunulmaz).
-    const offsetState = new Map();   // socketId -> { shift, next, gameNext, mismatches }
-
-    function getOffsetState(id) {
-        let st = offsetState.get(id);
-
-        if (!st) {
-            st = {
-                shift: 0, next: null, gameNext: null, mismatches: 0, injectedBytes: 0,
-                key: null, gameCounter: null, lastCounter: null, counterShift: 0,
-                counterMismatches: 0, broken: false, brokenReason: null
-            };
-            offsetState.set(id, st);
-        }
-
-        return st;
-    }
-
-    function asFramedBytes(data) {
-        if (Object.prototype.toString.call(data) === "[object ArrayBuffer]") {
-            data = new Uint8Array(data);
-        }
-
-        if (!ArrayBuffer.isView(data)) {
-            return null;
-        }
-
-        const b = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-
-        if (b.length < 15 || b[0] !== 3 || b[9] !== 0xAA || b[10] !== 0x55) {
-            return null;
-        }
-
-        return b;
-    }
-
-    function readU32(b, o) {
-        return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
-    }
-
-    function writeU32(b, o, v) {
-        b[o] = v & 255;
-        b[o + 1] = (v >>> 8) & 255;
-        b[o + 2] = (v >>> 16) & 255;
-        b[o + 3] = (v >>> 24) & 255;
-    }
-
-    // ---- v6.3: govde sayaci yonetimi (sifre cozme / CRC / yeniden sifreleme) ----
-    // Python'daki crypt() ve build_outgoing_frame() ile birebir ayni islem.
-    const KO_PRIVATE_KEY = 1311768467284833366n;
-
-    const CRC_TABLE = (function () {
-        const t = new Uint32Array(256);
-
-        for (let n = 0; n < 256; n++) {
-            let c = n;
-
-            for (let k = 0; k < 8; k++) {
-                c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
-            }
-
-            t[n] = c >>> 0;
-        }
-
-        return t;
-    })();
-
-    // Python: (zlib.crc32(x) ^ 0xFFFFFFFF) & 0xFFFFFFFF
-    function koCrc(bytes, length) {
-        let c = 0xFFFFFFFF;
-
-        for (let i = 0; i < length; i++) {
-            c = CRC_TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8);
-        }
-
-        const standard = (c ^ 0xFFFFFFFF) >>> 0;
-
-        return (standard ^ 0xFFFFFFFF) >>> 0;
-    }
-
-    function koCrypt(data, key) {
-        const size = data.length;
-        const lkey = (size * 157) & 255;
-        const out = new Uint8Array(size);
-        let rkey = 2157;
-
-        for (let i = 0; i < size; i++) {
-            const rsk = (rkey >>> 8) & 255;
-            out[i] = data[i] ^ rsk ^ key[i % 8] ^ lkey;
-            rkey = (rkey * 2171) % 4294967296;
-        }
-
-        return out;
-    }
-
-    // Sunucunun ilk (duz) paketi: opcode 43, i64 public key @3 -> 8 baytlik anahtar.
-    function deriveKey(body) {
-        let pk = 0n;
-
-        for (let i = 7; i >= 0; i--) {
-            pk = (pk << 8n) | BigInt(body[3 + i]);
-        }
-
-        pk = BigInt.asIntN(64, pk);
-
-        let value = BigInt.asUintN(64, pk ^ KO_PRIVATE_KEY);
-        const key = new Uint8Array(8);
-
-        for (let i = 0; i < 8; i++) {
-            key[i] = Number(value & 255n);
-            value >>= 8n;
-        }
-
-        return key;
-    }
-
-    function extractFrameBodies(u8) {
-        const bodies = [];
-        let pos = 0;
-
-        while (true) {
-            let start = -1;
-
-            for (let i = pos; i + 1 < u8.length; i++) {
-                if (u8[i] === 0xAA && u8[i + 1] === 0x55) {
-                    start = i;
-                    break;
-                }
-            }
-
-            if (start < 0 || start + 6 > u8.length) {
-                break;
-            }
-
-            const size = u8[start + 2] | (u8[start + 3] << 8);
-            const end = start + 4 + size + 2;
-
-            if (end > u8.length) {
-                pos = start + 2;
-                continue;
-            }
-
-            if (u8[end - 2] === 0x55 && u8[end - 1] === 0xAA) {
-                bodies.push(u8.subarray(start + 4, end - 2));
-                pos = end;
-            } else {
-                pos = start + 2;
-            }
-        }
-
-        return bodies;
-    }
-
-    function captureServerKey(socketId, data) {
-        const st = getOffsetState(socketId);
-
-        if (st.key) {
-            return;
-        }
-
-        function handle(buffer) {
-            if (st.key) {
-                return;
-            }
-
-            const bodies = extractFrameBodies(new Uint8Array(buffer));
-
-            for (const body of bodies) {
-                if (body.length >= 11 && body[0] === 43) {
-                    st.key = deriveKey(body);
-                    console.log("[KO TRACKER] Oturum anahtarı alındı:", socketId);
-                    return;
-                }
-            }
-        }
-
-        const tag = Object.prototype.toString.call(data);
-
-        if (tag === "[object ArrayBuffer]") {
-            handle(data);
-        } else if (ArrayBuffer.isView(data)) {
-            handle(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
-        } else if (tag === "[object Blob]") {
-            data.arrayBuffer().then(handle).catch(function () {});
-        }
-    }
-
-    // Tek cerceveli gonderim: 9 baslik + AA55 + len(2) + govde + 55AA
-    function frameParts(b) {
-        const bodyLen = b[11] | (b[12] << 8);
-
-        if (b.length !== 15 + bodyLen) {
-            return null;
-        }
-
-        return { bodyStart: 13, bodyLen: bodyLen };
-    }
-
-    // Govdeyi coz ve CRC'sini dogrula; dogrulanamazsa null (anahtar/biçim yanlis).
-    function decryptBody(b, parts, key) {
-        const plain = koCrypt(
-            b.subarray(parts.bodyStart, parts.bodyStart + parts.bodyLen), key
-        );
-
-        if (plain.length < 8) {
-            return null;
-        }
-
-        if (koCrc(plain, plain.length - 4) !== readU32(plain, plain.length - 4)) {
-            return null;
-        }
-
-        return plain;
-    }
-
-    function encryptBodyInto(out, parts, plain, counter, key) {
-        writeU32(plain, 0, counter);
-        writeU32(plain, plain.length - 4, koCrc(plain, plain.length - 4));
-        out.set(koCrypt(plain, key), parts.bodyStart);
-    }
-
-    // Oyunun kendi cercevesi: ofset + govde sayacini kaydir ve akis durumunu guncelle.
-    function shiftGameFrame(socketId, data) {
-        const b = asFramedBytes(data);
-
-        if (!b) {
-            return data;
-        }
-
-        const st = getOffsetState(socketId);
-        const original = readU32(b, 1);
-
-        if (st.gameNext !== null && original !== st.gameNext) {
-            st.mismatches++;
-            console.warn(
-                "[KO TRACKER] Oyun ofseti beklenenden farkli:",
-                original, "beklenen:", st.gameNext
-            );
-        }
-
-        const sentOffset = (original + st.shift) >>> 0;
-        const advance = b.length - 9;
-
-        st.gameNext = (original + advance) >>> 0;
-        st.next = (sentOffset + advance) >>> 0;
-
-        let plain = null;
-        let sentCounter = null;
-        const parts = frameParts(b);
-
-        if (st.key && parts && !st.broken) {
-            plain = decryptBody(b, parts, st.key);
-
-            if (plain) {
-                const counter = readU32(plain, 0);
-
-                if (
-                    st.gameCounter !== null &&
-                    counter !== ((st.gameCounter + 1) >>> 0)
-                ) {
-                    st.counterMismatches++;
-                    console.warn(
-                        "[KO TRACKER] Oyun sayaci beklenenden farkli:",
-                        counter, "beklenen:", (st.gameCounter + 1) >>> 0
-                    );
-                }
-
-                st.gameCounter = counter;
-                sentCounter = (counter + st.counterShift) >>> 0;
-                st.lastCounter = sentCounter;
-            } else {
-                st.broken = true;
-                st.brokenReason =
-                    "Oyun çerçevesinin CRC'si doğrulanamadı (anahtar yanlış olabilir).";
-                console.error("[KO TRACKER]", st.brokenReason);
-            }
-        }
-
-        if (st.shift === 0 && st.counterShift === 0) {
-            return data;
-        }
-
-        const copy = new Uint8Array(b);   // oyunun kendi tamponuna yazma
-        writeU32(copy, 1, sentOffset);
-
-        if (plain && sentCounter !== null) {
-            encryptBodyInto(copy, parts, plain, sentCounter, st.key);
-        } else {
-            st.broken = true;
-            st.brokenReason = st.brokenReason ||
-                "Kaydırma gerekli ama bu çerçevenin sayacı yeniden yazılamadı.";
-            console.error("[KO TRACKER]", st.brokenReason);
-        }
-
-        return copy;
-    }
     const pendingSendRecords = [];
     const pendingReceiveRecords = [];
 
@@ -455,6 +154,85 @@
         console.table(found);
 
         return found;
+    }
+
+    // --------------------------------------------------
+    // GODOT RUNTIME — SALT-OKUNUR TANILAMA
+    // --------------------------------------------------
+
+    function readDataProperty(object, key) {
+        let current = object;
+        for (let depth = 0; current && depth < 4; depth++) {
+            let descriptor;
+            try {
+                descriptor = Object.getOwnPropertyDescriptor(current, key);
+            } catch (error) {
+                return undefined;
+            }
+            if (descriptor) {
+                return Object.prototype.hasOwnProperty.call(descriptor, "value")
+                    ? descriptor.value
+                    : undefined;
+            }
+            try {
+                current = Object.getPrototypeOf(current);
+            } catch (error) {
+                return undefined;
+            }
+        }
+        return undefined;
+    }
+
+    function getRuntimeSnapshot() {
+        const engine = readDataProperty(page, "__KO_ENGINE_INSTANCE__");
+        const rtenv = readDataProperty(engine, "rtenv");
+        const ko = readDataProperty(rtenv, "ko");
+        const socket = readDataProperty(ko, "socket");
+        const send = readDataProperty(socket, "send");
+        return {
+            enginePresent: !!engine,
+            rtenvPresent: !!rtenv,
+            koPresent: !!ko,
+            socketPresent: !!socket,
+            socketSendPresent: typeof send === "function",
+            socketSendArity: typeof send === "function" ? send.length : null,
+            socketAdapter: "rtenv.ko.socket.send",
+            probeMode: "data descriptors only; no game methods invoked",
+            timestamp: Date.now()
+        };
+    }
+
+    page.koTrackerRuntimeProbe = function () {
+        const runtime = getRuntimeSnapshot();
+        state.runtimeProbe = runtime;
+        page.koTrackerMesajGonder({
+            type: "runtime_probe",
+            source: "tampermonkey",
+            version: "6.5",
+            runtime: runtime,
+            timestamp: Date.now()
+        });
+        console.log("[KO RUNTIME PROBE - READ ONLY]", runtime);
+        return runtime;
+    };
+
+    function startRuntimeProbeRetry() {
+        if (runtimeProbeTimer !== null) clearInterval(runtimeProbeTimer);
+        let attempts = 0;
+        runtimeProbeTimer = setInterval(function () {
+            attempts++;
+            const runtime = getRuntimeSnapshot();
+            state.runtimeProbe = runtime;
+            if (runtime.enginePresent && runtime.socketSendPresent) {
+                page.koTrackerRuntimeProbe();
+                clearInterval(runtimeProbeTimer);
+                runtimeProbeTimer = null;
+            } else if (attempts >= 60) {
+                page.koTrackerRuntimeProbe();
+                clearInterval(runtimeProbeTimer);
+                runtimeProbeTimer = null;
+            }
+        }, 1000);
     }
 
     // --------------------------------------------------
@@ -574,8 +352,8 @@
 
         if (!event || !event.detail) {
             console.warn(
-                "[KO TRACKER] ko-hub detail bos/erisilemez. " +
-                "Komutla gonderim bu surumde dogrudan WebSocket uzerinden yapilir."
+                "[KO TRACKER] ko-hub detail erişilemez. " +
+                "Runtime tanısı __KO_ENGINE_INSTANCE__ üzerinden ayrıca yapılır."
             );
             return;
         }
@@ -934,7 +712,6 @@
 
                 const sendNumber = state.websocketSendCount;
                 const timestamp = Date.now();
-                const injectedNow = injecting;
 
                 // Salt gözlem: gerçek oyun verisine dokunulmaz.
                 const stack = new Error(
@@ -951,7 +728,6 @@
                         dataBase64: info.dataBase64 || null,
                         dataHex: info.dataHex || null,
                         sendNumber: sendNumber,
-                        injected: injectedNow,
                         stack: stack
                     });
                 }
@@ -1014,8 +790,6 @@
                     socketsById.set(id, socket);
 
                     socket.addEventListener("message", function (ev) {
-                        captureServerKey(id, ev.data);
-
                         const receiveNumber = ++state.websocketReceiveCount;
                         const timestamp = Date.now();
 
@@ -1127,6 +901,16 @@
         }
 
         state.commandsReceived++;
+
+        if (command.type === "runtime_probe") {
+            const runtime = page.koTrackerRuntimeProbe();
+            sendCommandResult(
+                command, true,
+                "Salt-okunur Godot runtime tanısı alındı.",
+                runtime
+            );
+            return;
+        }
 
         if (command.type === "bridge_ping") {
             sendCommandResult(
@@ -1243,8 +1027,9 @@
 
     page.koTrackerDurum = function () {
         const result = {
-            version: "6.4",
+            version: "6.5",
             bridgeUrl: BASE_URL,
+            runtimeProbe: state.runtimeProbe,
             ready: state.ready,
             lastError: state.lastError,
             lastResponse: state.lastResponse,
@@ -1264,15 +1049,6 @@
             pendingSendRecords: pendingSendRecords.length,
             activeTcpSocketId: state.activeTcpSocketId,
             trackedSockets: Array.from(socketsById.keys()),
-            streamOffsets: Array.from(offsetState.entries()).map(function (e) {
-                return {
-                    id: e[0], next: e[1].next, shift: e[1].shift,
-                    mismatches: e[1].mismatches, hasKey: !!e[1].key,
-                    lastCounter: e[1].lastCounter, counterShift: e[1].counterShift,
-                    counterMismatches: e[1].counterMismatches,
-                    broken: e[1].broken, brokenReason: e[1].brokenReason
-                };
-            }),
             hookCaptured: state.hookCaptured,
             hookFunctionCount: state.hookFunctionCount,
             socketTraceInstalled: state.socketTraceInstalled,
@@ -1326,7 +1102,8 @@
         oku: page.koTrackerMesajlariOku,
         durum: page.koTrackerDurum,
         hooklari: page.koTrackerHooklari,
-        traceDurum: page.koTrackerTraceDurum
+        traceDurum: page.koTrackerTraceDurum,
+        runtime: page.koTrackerRuntimeProbe
     };
 
     // --------------------------------------------------
@@ -1352,6 +1129,9 @@
         if (pollTimer !== null) {
             clearInterval(pollTimer);
         }
+        if (runtimeProbeTimer !== null) {
+            clearInterval(runtimeProbeTimer);
+        }
     });
 
     setTimeout(function () {
@@ -1359,9 +1139,10 @@
 
         setTimeout(function () {
             startCommandPolling();
+            startRuntimeProbeRetry();
         }, 500);
     }, 1500);
 
-    console.log("[KO TRACKER] Tampermonkey v6.4 hazır.");
+    console.log("[KO TRACKER] Tampermonkey v6.5 hazır.");
 
 })();
