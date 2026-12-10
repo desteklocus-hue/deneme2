@@ -2646,17 +2646,17 @@ WAT'taki `$l6 + 24` = exchange eşlemesi ve DevTools'taki `$var6 + 24` = `0x14EE
 ## Otuz üçüncü aşama — Base64 metninden 29-byte WebSocket verisine giden yol
 
 - İnceleme tarihi: 2026-12-10.
-- Kaynaklar: önceki Myko Retro runtime incelemesinde kaydedilen `Platform.socket_send) ve `socket.send(id, text)) kodu; 27. aşamadaki 29-byte eşleşmesi; 32. aşamadaki `$l6 + 24) exchange pointer eşleşmesi; Godot JavaScript wrapper kaynak kodu.
+- Kaynaklar: önceki Myko Retro runtime incelemesinde kaydedilen `Platform.socket_send` ve `socket.send(id, text)` kodu; 27. aşamadaki 29-byte eşleşmesi; 32. aşamadaki `$l6 + 24) exchange pointer eşleşmesi; Godot JavaScript wrapper kaynak kodu.
 
 ### 1. Artık birbirinden ayrılan üç veri
 
 Bu bulgular üç ayrı şeyi ayırıyor:
 
 1. **Ham byte dizisi:** WebSocket'e giden 29 byte.
-2. **Base64 metni:** `A0BBAAAAAAAAqlUOAFfaV28ZyBTEK077COILVao=).
-3. **WASM geçici UTF-8 pointer'ı:** `0x14EE6A60), bu Base64 metnini taşıyan CharString verisinin pointer adayı.
+2. **Base64 metni:** `A0BBAAAAAAAAqlUOAFfaV28ZyBTEK077COILVao=`.
+3. **WASM geçici UTF-8 pointer'ı:** `0x14EE6A60`, bu Base64 metnini taşıyan CharString verisinin pointer adayı.
 
-`0x14EE6A60), 29-byte ham WebSocket tamponu değildir. İçeriği Base64 metnidir; Base64 çözümü 29 byte üretir.
+`0x14EE6A60`, 29-byte ham WebSocket tamponu değildir. İçeriği Base64 metnidir; Base64 çözümü 29 byte üretir.
 
 ### 2. Godot → JavaScript dönüşüm zinciri
 
@@ -2690,32 +2690,32 @@ entry.ws.send(decoded_bytes)
 
 ### 3. 29-byte örneğiyle eşleşme
 
-Önceki runtime incelemesinde bulunan `0x14EE6A60) metni, sondaki komşu `H) byte'ı hariç tutulduğunda 40 karakterlik Base64 metnidir. Çözümü 29 byte üretir ve daha önce yakalanmış WebSocket payload'ıyla birebir eşleşir.
+Önceki runtime incelemesinde bulunan `0x14EE6A60` metni, sondaki komşu `H` byte'ı hariç tutulduğunda 40 karakterlik Base64 metnidir. Çözümü 29 byte üretir ve daha önce yakalanmış WebSocket payload'ıyla birebir eşleşir.
 
-32. aşamada aynı adresin `$f56560) exchange alanındaki pointer değeri olduğu belirlendi. Godot JS wrapper'ın argüman döngüsü, her argümanı callback 458 ile dönüştürüp sonrasında `obj[method](...args)) çağrısını yaptığı için bu pointer, çağrının son dönüştürülen argümanına ait UTF-8 veri pointer'ıyla uyumludur.
+32. aşamada aynı adresin `$f56560` exchange alanındaki pointer değeri olduğu belirlendi. Godot JS wrapper'ın argüman döngüsü, her argümanı callback 458 ile dönüştürüp sonrasında `obj[method](...args)` çağrısını yaptığı için bu pointer, çağrının son dönüştürülen argümanına ait UTF-8 veri pointer'ıyla uyumludur.
 
-Önceki runtime kaynak incelemesinde `socket.send(id, text)) fonksiyonunun iki parametre aldığı ve `entry.ws.send(fromBase64(text))) çağrısını yaptığı da doğrulanmıştı. Bu nedenle son argümanın Base64 `text) olması, 29-byte sonuçla güçlü biçimde örtüşür.
+Önceki runtime kaynak incelemesinde `socket.send(id, text)` fonksiyonunun iki parametre aldığı ve `entry.ws.send(fromBase64(text))) çağrısını yaptığı da doğrulanmıştı. Bu nedenle son argümanın Base64 `text) olması, 29-byte sonuçla güçlü biçimde örtüşür.
 
 ### 4. Kanıt sınıflandırması
 
 **Kesinleşen:**
-- `0x14EE6A60) içeriği, 29-byte WebSocket verisinin Base64 gösterimidir.
-- `0x14EE6A60), aynı gönderim breakpoint'inde `$f56560) exchange alanının pointer değeriyle eşleşmiştir.
-- Callback 458 / `$f6705), STRING Variant'ı UTF-8 CharString'a dönüştürür; JS wrapper bu veriden JavaScript string oluşturur.
-- Godot kaynak yolunda `Marshalls.raw_to_base64(bytes)) kullanımı, Base64 metninin ham byte dizisinden üretildiğini açıklar.
-- Runtime'da incelenen `socket.send(id, text)) uygulaması Base64 metnini `fromBase64(text)) ile çözüp elde edilen byte dizisini WebSocket'e verir.
+- `0x14EE6A60` içeriği, 29-byte WebSocket verisinin Base64 gösterimidir.
+- `0x14EE6A60`, aynı gönderim breakpoint'inde `$f56560` exchange alanının pointer değeriyle eşleşmiştir.
+- Callback 458 / `$f6705`, STRING Variant'ı UTF-8 CharString'a dönüştürür; JS wrapper bu veriden JavaScript string oluşturur.
+- Godot kaynak yolunda `Marshalls.raw_to_base64(bytes)` kullanımı, Base64 metninin ham byte dizisinden üretildiğini açıklar.
+- Runtime'da incelenen `socket.send(id, text)` uygulaması Base64 metnini `fromBase64(text)` ile çözüp elde edilen byte dizisini WebSocket'e verir.
 
 **Güçlü biçimde desteklenen, ancak tek breakpoint'te tam kapatılmayan:**
-- 29-byte örnekte `methodName: "s") çağrısının kaynakta incelenen iki parametreli `socket.send(id, text)) fonksiyonunun minified property karşılığı olması.
-- Bu çağrıda `p_argc = 2) ve `p_pos = 1) olması. Exchange alanının son dönüştürülen argümanı tuttuğu görülüyor; fakat aynı 29-byte görüntüsünde argc/index ayrı ayrı kaydedilmemişti.
+- 29-byte örnekte `methodName: "s"` çağrısının kaynakta incelenen iki parametreli `socket.send(id, text)` fonksiyonunun minified property karşılığı olması.
+- Bu çağrıda `p_argc = 2` ve `p_pos = 1` olması. Exchange alanının son dönüştürülen argümanı tuttuğu görülüyor; fakat aynı 29-byte görüntüsünde argc/index ayrı ayrı kaydedilmemişti.
 
 **Henüz bilinmeyen:**
-- `Platform.socket_send)'e giren `bytes) tamponunun gerçek WASM adresi ve uzunluğu.
-- `Marshalls.raw_to_base64(bytes)) öncesinde byte dizisine uygulanan paketleme/şifreleme işleminin tam fonksiyon zinciri.
+- `Platform.socket_send`'e giren `bytes) tamponunun gerçek WASM adresi ve uzunluğu.
+- `Marshalls.raw_to_base64(bytes)` öncesinde byte dizisine uygulanan paketleme/şifreleme işleminin tam fonksiyon zinciri.
 - Bu 29-byte örneğin hangi oyun eylemine ait olduğu.
 
 ### 5. Sonuç
 
-29-byte WebSocket verisi ile `0x14EE6A60) Base64 metni arasındaki ilişki artık yalnızca içerik eşleşmesi değil: aday metnin pointer'ı, gerçek gönderim sırasında kullanılan Godot-JS exchange alanında da görülmüştür. Bu, Base64 metninin JS tarafındaki gönderim fonksiyonuna taşındığına dair doğrudan bellek kanıtıdır.
+29-byte WebSocket verisi ile `0x14EE6A60` Base64 metni arasındaki ilişki artık yalnızca içerik eşleşmesi değil: aday metnin pointer'ı, gerçek gönderim sırasında kullanılan Godot-JS exchange alanında da görülmüştür. Bu, Base64 metninin JS tarafındaki gönderim fonksiyonuna taşındığına dair doğrudan bellek kanıtıdır.
 
-Bu noktadan sonraki araştırma Base64/JS wrapper katmanını tekrar incelememeli; `Platform.socket_send)'e verilen ham `bytes) tamponunun kaynağına ve `Marshalls.raw_to_base64) öncesindeki dönüşüm zincirine odaklanmalıdır.
+Bu noktadan sonraki araştırma Base64/JS wrapper katmanını tekrar incelememeli; `Platform.socket_send`'e verilen ham `bytes) tamponunun kaynağına ve `Marshalls.raw_to_base64) öncesindeki dönüşüm zincirine odaklanmalıdır.
