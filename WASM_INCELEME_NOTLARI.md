@@ -2748,16 +2748,16 @@ Kaynak: https://github.com/godotengine/godot/blob/4.5-stable/core/core_bind.cpp
 
 ### 2. Godot 4.5-stable Vector/CowData bellek yerleşimi
 
-Godot 4.5-stable `Vector<T>), önce boş `VectorWriteProxy<T> write) üyesini, ardından `CowData<T> _cowdata) üyesini içerir. Boş proxy üyesi bir byte yer kaplar; `CowData) 4-byte hizalandığı için `_cowdata._ptr) WASM32 Vector nesnesinde offset 4'e gelir.
+Godot 4.5-stable `Vector<T>`, önce boş `VectorWriteProxy<T> write` üyesini, ardından `CowData<T> _cowdata` üyesini içerir. Boş proxy üyesi bir byte yer kaplar; `CowData` 4-byte hizalandığı için `_cowdata._ptr` WASM32 Vector nesnesinde offset 4'e gelir.
 
 `CowData<T>) 4.5-stable sürümünde capacity alanı içermez. Başlık düzeni:
-- `SafeNumeric<USize>) refcount: offset 0.
-- `USize) size: offset 8.
-- `T[]) veri: `DATA_OFFSET).
+- `SafeNumeric<USize>` refcount: offset 0.
+- `USize` size: offset 8.
+- `T[]` veri: `DATA_OFFSET`.
 
-`USize = uint64_t) olduğundan `SIZE_OFFSET = 8). `DATA_OFFSET), `SIZE_OFFSET + sizeof(USize)) değerinin `alignof(max_align_t))'a hizalanmasıdır. WASM32 hedefinde `alignof(max_align_t) = 16) ise `DATA_OFFSET = 16); bu durumda size alanı data pointer'ından 8 byte öncededir.
+`USize = uint64_t) olduğundan `SIZE_OFFSET = 8). `DATA_OFFSET`, `SIZE_OFFSET + sizeof(USize)` değerinin `alignof(max_align_t)`'a hizalanmasıdır. WASM32 hedefinde `alignof(max_align_t) = 16` ise `DATA_OFFSET = 16`; bu durumda size alanı data pointer'ından 8 byte öncededir.
 
-`p_arr), yani `Vector<uint8_t>) nesnesinin adresi elde edildiğinde:
+`p_arr`, yani `Vector<uint8_t>` nesnesinin adresi elde edildiğinde:
 
 ```text
 raw_ptr = *(uint32_t *)(p_arr + 4)
@@ -2772,15 +2772,15 @@ length = *(uint64_t *)(raw_ptr - DATA_OFFSET + SIZE_OFFSET)
 
 ### 3. PackedByteArray Variant üzerinden p_arr adresi
 
-Godot 4.5-stable Variant'da `PACKED_BYTE_ARRAY), `Variant::PackedArrayRef<uint8_t>) kullanır. `VariantInternal::get_byte_array()), Variant'ın `_data.packed_array) pointer'ından PackedArrayRef içindeki `Vector<uint8_t> array) üyesine ulaşır.
+Godot 4.5-stable Variant'da `PACKED_BYTE_ARRAY`, `Variant::PackedArrayRef<uint8_t>` kullanır. `VariantInternal::get_byte_array()`,  Variant'ın `_data.packed_array` pointer'ından PackedArrayRef içindeki `Vector<uint8_t> array` üyesine ulaşır.
 
 WASM32 düzeninde:
-- Variant tür alanı offset 0'dadır; 8-byte hizalı `_data) alanındaki `packed_array) pointer'ı offset 8'dedir.
-- `PackedArrayRefBase), vtable pointer'ı ve 4-byte `SafeRefCount) nedeniyle 8 byte'tır.
-- `Vector<uint8_t>) üyesi PackedArrayRef içinde offset 8'de başlar.
-- Vector içindeki `_cowdata._ptr) offset 4'tedir.
+- Variant tür alanı offset 0'dadır; 8-byte hizalı `_data` alanındaki `packed_array` pointer'ı offset 8'dedir.
+- `PackedArrayRefBase`, vtable pointer'ı ve 4-byte `SafeRefCount` nedeniyle 8 byte'tır.
+- `Vector<uint8_t>` üyesi PackedArrayRef içinde offset 8'de başlar.
+- Vector içindeki `_cowdata._ptr` offset 4'tedir.
 
-Buna göre `V), `PACKED_BYTE_ARRAY) Variant kaydının adresiyse:
+Buna göre `V`, `PACKED_BYTE_ARRAY` Variant kaydının adresiyse:
 
 ```text
 packed_ref = *(uint32_t *)(V + 8)
@@ -2794,7 +2794,7 @@ Birleştirilmiş ifade:
 raw_ptr = *(uint32_t *)(*(uint32_t *)(V + 8) + 12)
 ```
 
-`DATA_OFFSET = 16) doğrulandığında uzunluk `*(uint64_t *)(raw_ptr - 8)) adresinden okunur. WASM32 hedefindeki `max_align_t) hizalaması doğrulanmadan `-8) kısa yolu kesin varsayılmamalı; sembolik formül her durumda geçerlidir.
+`DATA_OFFSET = 16` doğrulandığında uzunluk `*(uint64_t *)(raw_ptr - 8)` adresinden okunur. WASM32 hedefindeki `max_align_t` hizalaması doğrulanmadan `-8` kısa yolu kesin varsayılmamalı; sembolik formül her durumda geçerlidir.
 
 ### 4. Bu aşamada çözülen ve eksik kalan
 
@@ -2808,4 +2808,4 @@ raw_ptr = *(uint32_t *)(*(uint32_t *)(V + 8) + 12)
 - 29-byte gönderime ait `Platform.socket_send` çağrısında `Marshalls.raw_to_base64`'e verilen PackedByteArray Variant adresi `V`.
 - Bu nedenle gerçek WASM ham tampon adresi `raw_ptr` henüz sayısal olarak bulunmadı.
 
-**Sonraki hedef:** GDScript `Platform.socket_send(handle, bytes)) çağrısındaki `bytes` Variant adresini, `Marshalls.raw_to_base64` çağrısına girerken tespit etmek. Bu tek adres bulunduğunda yukarıdaki kaynak-kod tabanlı formülle 29 byte'ın gerçek WASM pointer'ı ve uzunluğu hesaplanabilir.
+**Sonraki hedef:** GDScript `Platform.socket_send(handle, bytes)` çağrısındaki `bytes` Variant adresini, `Marshalls.raw_to_base64` çağrısına girerken tespit etmek. Bu tek adres bulunduğunda yukarıdaki kaynak-kod tabanlı formülle 29 byte'ın gerçek WASM pointer'ı ve uzunluğu hesaplanabilir.
