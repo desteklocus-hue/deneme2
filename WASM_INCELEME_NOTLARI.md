@@ -785,7 +785,7 @@ br_table $B5 $B4 $B3 $B2 $B1
 
 ### Sonraki hedef
 
-1. `$f6705)'in dört parametresinin çağrı anındaki anlamını, özellikle `$p2) ve `$p3)'ün çıktı/değer alanlarını, callback çağrı sözleşmesi üzerinden kesinleştir.
+1. `$f6705)'in dört parametresinin çağrı anındaki anlamını, özellikle `$p2) ve `$p3`'ün çıktı/değer alanlarını, callback çağrı sözleşmesi üzerinden kesinleştir.
 2. İkinci Variant'ın tür alanını ve payload alanını izle; tür 24 dalı çalışıyorsa vtable offset 52'deki gerçek fonksiyon indeksini ve hedefini çöz.
 3. Callback'in ürettiği JavaScript değerini `_godot_js_websocket_send)'e kadar izle. Aradaki JS wrapper dönüşümünü ve son `p_buf`/`p_buf_len` değerlerini bağlamadan gerçek gönderim tamponu adresi/uzunluğu açıklanmış sayılmaz.
 
@@ -2167,3 +2167,268 @@ Bu nedenle doğrudan ham uygulama payload'ı gönderimi kaldırıldı. Loot komu
 
 - Commit: `c632d357d0115e64bc97442e482c82ad0d5b8793`.
 - `tamperbetik` dosyası yeniden okundu; eski `socket.send(GAME_SOCKET_ID, base64)` ham payload çağrısının kaldırıldığı ve güvenli durdurma kontrolünün bulunduğu doğrulandı.
+
+
+## Yirmi yedinci aşama — 29 byte'lık WebSocket verisinin WASM belleğindeki Base64 karşılığı
+
+- İnceleme tarihi: 2026-12-10.
+- Kanıt kaynağı: Kullanıcının Chrome DevTools üzerinden paylaştığı WASM bellek arama / runtime inceleme çıktısı ve önceki WebSocket gönderim yakalaması.
+- Bu bölüm, 29 byte'lık örnekle ilgili daha önce yapılmış incelemeyi kalıcılaştırır. Aynı bellek araması ve Base64 eşlemesi yeniden yaptırılmamalıdır.
+
+### 1. WASM belleğinde bulunan aday metin
+
+Runtime incelemesinde şu değerler raporlandı:
+
+| Alan | Gözlenen değer |
+|---|---|
+| `candidateAddress` | `0x14EE6A60` |
+| `candidateString` | `A0BBAAAAAAAAqlUOAFfaV28ZyBTEK077COILVao=H` |
+| `methodName` | `s` |
+| `var0Fields` | `[351169120, 7, 40, 0, 0, 0, 0, 366722784]` |
+
+Metin sonundaki `H` karakteri Base64 metninin parçası olarak değerlendirilmedi; bellekte metnin hemen ardından gelen byte olarak ayrıştırıldı. Böylece aday Base64 metni:
+
+```text
+A0BBAAAAAAAAqlUOAFfaV28ZyBTEK077COILVao=
+```
+
+olarak belirlendi.
+
+### 2. WebSocket payload ile eşleşme
+
+- Aday Base64 metni 40 karakterdir ve çözümlemesi 29 byte üretir.
+- Çözülen 29 byte, daha önce WebSocket gönderiminde yakalanan 29 byte'lık veriyle eşleşmiştir.
+- Bu nedenle `0x14EE6A60` adresindeki metin, söz konusu 29 byte'lık WebSocket verisinin Base64 gösterimiyle **içerik bakımından eşleşen** WASM bellek adayıdır.
+- Bu bulgu, önceki aşamada kaydedilen farklı örneğe (`BNmkAAAAAAAA` → 9 byte) ait değildir; 9 byte'lık örnekle karıştırılmamalıdır.
+
+### 3. Aynı wrapper çağrısına ait olma durumu
+
+Bu runtime görüntüsünde `methodName: "s"` ve `var0Fields` değerleri de raporlanmıştır. Ancak raporlanan değerler, tek başlarına `0x14EE6A60` adresinin aynı `$f56560` / `$a.Af` çağrısındaki ikinci Variant'ın string veri alanı olduğunu kanıtlamaz.
+
+Özellikle:
+
+- `$f56560` içindeki `$a.Af` parametre eşlemesi daha önce çözülmüştür: `$p3` argüman sayısı, `$p4` Variant işaretçilerinden oluşan argüman dizisinin adresidir.
+- `var0Fields` içindeki `7` ve `40` değerleri, mevcut kanıtla doğrudan `$p3` ve `$p4` olarak sınıflandırılamaz.
+- `candidateAddress` ile çağrı çerçevesindeki ikinci Variant işaretçisi arasında doğrudan pointer/veri akışı eşlemesi henüz gösterilmemiştir.
+- Önceki aşamada kanıtlanan `obj.send(3, "BNmkAAAAAAAA")` çağrısı ayrı, 9 byte'lık bir örnektir; bu çağrının argümanları 29 byte'lık örneğe genellenemez.
+
+### 4. Güncellenmiş kanıt durumu
+
+**Kesinleşen:**
+- `0x14EE6A60` adresinde 29 byte'lık WebSocket verisiyle Base64 çözümlemesi bakımından eşleşen metin bulundu.
+- Base64 metninin sonundaki `H` karakteri metin dışı komşu byte olarak ayrıldı.
+- Bu örnek, daha önce raporlanan 9 byte'lık `BNmkAAAAAAAA` örneğinden farklıdır.
+
+**Kısmen ilişkilendirilen, ancak doğrudan pointer bağı eksik:**
+- Aday metnin bulunduğu runtime görüntüsünde `methodName: "s"` ve `var0Fields` değerleri de gözlendi.
+
+**Henüz kanıtlanmayan:**
+- `0x14EE6A60` adresinin aynı wrapper çağrısında `obj[method](...args)` fonksiyonuna verilen ikinci argümanın kaynak adresi olması.
+- Bu metnin hangi WASM fonksiyonu / bellek yazma işlemi tarafından oluşturulduğu.
+- Base64 metninin öncesindeki oyun verisi ve olası şifreleme/dönüşüm noktası.
+- Bu 29 byte'lık örneğin belirli bir loot/kutu eylemine ait olduğu.
+
+### 5. Sonraki inceleme için tekrar etmeme kuralı
+
+- 29 byte'lık WebSocket payload yakalaması, Base64 çözümlemesi ve `0x14EE6A60` aday metin eşleşmesi tamamlanmış bulgulardır; yeniden yaptırılmayacaktır.
+- `$f6705` callback eşlemesi, STRING Variant davranışı ve eski 9 byte'lık örnek de önceki aşamalarda belgelenmiştir; tekrar açılmayacaktır.
+- Kalan dar hedef, mevcut runtime kanıtını kullanarak `0x14EE6A60` adresindeki metni ilgili wrapper çağrısının Variant argümanına bağlamak ve metni oluşturan önceki WASM veri akışını bulmaktır.
+
+
+## Yirmi sekizinci aşama — f2316 → f7421 dolaylı gönderim hedefinin parametre aktarımı
+
+- İnceleme tarihi: 2026-12-10.
+- Kaynaklar: ko_functions.txt, ko_trace_functions.txt; önceki aşamalarda kaydedilmiş gerçek WASM çağrı stack'i.
+- Bu aşama, 27. aşamadaki 0x14EEA60 Base64 eşleşmesini yeniden incelemez. Amaç, mevcut wrapper çağrısına ulaşan parametre yolunu statik WAT ile daraltmaktır.
+
+### 1. Doğrudan çağrı noktaları
+
+- $f43550 gövdesinde call $f2316 açıkça bulunur. Bu, $f43550 → $f2316 bağlantısının doğrudan WAT çağrısı olduğunu doğrular.
+- ko_trace_functions.txt içindeki tam $f2316 gövdesinde iki ayrı call $f7421 noktası bulundu. Dolayısıyla $f2316 → $f7421 bağlantısı da doğrudan WAT çağrısıyla doğrulanmıştır.
+- Çağrı noktalarından birinde $f7421'e verilen altı parametre sırasıyla $p4, $p5, $l12, eski $p3, $l7+472 ve $l7+460 değerleridir. Çağrı öncesindeki $l8 alanından yüklenen değer, çevreleyen kontrol akışının stack sonucudur; altı parametreli çağrı argümanı olarak sayılmamıştır.
+
+### 2. f7421 içindeki iki farklı dispatch yolu
+
+$f7421 imzası altı adet i32 parametredir ve $f56560 ile aynı WASM fonksiyon tipini ($t6) kullanır.
+
+- İlk dal, $p0 adresindeki ilk i32 değerinin 24 olup olmadığını kontrol eder.
+- Bu dalda nesne işaretçisinin vtable alanından (p0 → load → offset 56) fonksiyon tablosu indeksi alınır ve call_indirect $Uf (type $t6) çalıştırılır.
+- Bu dolaylı çağrıya verilen altı argüman sırası: yerel sonuç alanı $l6, $p0, $p1, $p2, $p3, $p5.
+- İkinci dalda ise $f419 ile başka bir kayıt/çağrı girdisi hazırlanır; fonksiyon tablosu hedefi bu kaydın içinden okunarak yine call_indirect yapılır. Bu ikinci dalın argüman yerleşimi ilk daldan farklıdır.
+
+### 3. Runtime stack ile eşleştirme ve yeni parametre bağı
+
+Önceki gerçek gönderim stack'inde $f7421 çerçevesinin hemen altında/üstünde $f56560 çerçevesi gözlenmişti; $f56560 da $t6 imzasına sahiptir. Bu nedenle runtime'da gözlenen $f7421 dolaylı çağrısının hedefinin $f56560 olduğu, statik call_indirect yapısıyla uyumludur. Hedef eşlemesi çalışma zamanı stack kanıtına dayanır; yalnızca ortak fonksiyon tipi hedef kimliğini kanıtlamaz.
+
+Eğer ilgili gönderim çağrısı $f7421'in p0.load == 24 dalından geçtiyse, dolaylı çağrı argümanlarının konumları nedeniyle:
+
+- $f56560.$p3 ← $f7421.$p2
+- $f56560.$p4 ← $f7421.$p3
+
+Önceki aşamalarda $f56560 için doğrulanan eşleme $p3 = argüman sayısı, $p4 = Variant işaretçileri dizisinin taban adresi (p_args) olduğundan, bu dalda argüman sayısı ve Variant dizisi adresinin $f7421'in $p2/$p3 parametrelerinden taşındığı sonucuna varılır.
+
+Bu eşleme dal koşuluna bağlıdır. 27. aşamadaki 29 byte örneğinin aynı çağrısında $f7421 için p0.load == 24 koşulunun gerçekten sağlandığı henüz ayrı bir runtime değeriyle kaydedilmemiştir. Bu nedenle bu aktarım, statik dal içindeki kesin parametre eşlemesi; ilgili örnek için ise henüz runtime'da doğrulanmamış koşullu bağlantıdır.
+
+### 4. f9026 sınırı
+
+- $f9026 gövdesinde $f43550 adına doğrudan call bulunmaz; gövde call_indirect $Uf (type $t6) kullanır.
+- Önceki runtime stack'i $f9026 ve $f43550 çerçevelerini aynı gönderim çağrısında gösterir. Bu nedenle bu örnekteki bağlantı çalışma zamanı stack'iyle desteklenir; statik doğrudan çağrı olarak adlandırılmamalıdır.
+- Güncel kanıtla zincirin sınıflandırması:
+  - Doğrudan WAT çağrısı: $f43550 → $f2316.
+  - Doğrudan WAT çağrısı: $f2316 → $f7421.
+  - Dolaylı WAT dispatch + runtime hedef kanıtı: $f7421 → $f56560.
+  - Runtime stack ile gözlenen, statik hedefi henüz eşlenmemiş dolaylı dispatch: $f9026 → $f43550.
+
+### 5. Güncellenmiş kanıt durumu
+
+**Kesinleşen:**
+- $f43550 → $f2316 ve $f2316 → $f7421 doğrudan çağrı noktaları WAT gövdelerinde mevcuttur.
+- $f7421 içinde p0.load == 24 dalı ve bu dalda vtable offset 56 üzerinden yapılan call_indirect vardır.
+- Bu dolaylı çağrının fonksiyon tipi $t6; $f56560 da aynı altı-i32 fonksiyon tipindedir.
+- Önceki runtime stack, ilgili gerçek WebSocket gönderiminde $f7421 ve $f56560 çerçevelerini birlikte göstermiştir.
+- 24 dalında $f56560.p3/p4 parametrelerine sırasıyla $f7421.p2/p3 aktarılır.
+
+**Henüz kanıtlanmayan:**
+- 29 byte'lık örnekte $f7421'in kesin olarak p0.load == 24 dalına girdiği.
+- $f7421.p3 / $f56560.p4 ile 0x14EEA60 adresindeki Base64 metni arasında doğrudan pointer bağı.
+- p_args[1] Variant işaretçisinin ve onun STRING payload alanının gerçek çalışma zamanı adresi.
+- Base64 metnini oluşturan önceki WASM yazma/dönüşüm işlemi ve ham oyun byte'larının kaynak adresi/uzunluğu.
+- $f9026 içindeki dolaylı çağrının statik tablo girdisi ve $f43550 hedef eşlemesi.
+
+### 6. Sonraki dar runtime doğrulaması
+
+Yeni yakalamada tekrar Base64 araması veya 29 byte eşlemesi yapılmamalıdır. Yalnızca aynı gönderim çağrısı durdurulduğunda:
+
+1. $f7421 çerçevesinde $p0 ve [$p0] değerini okuyup 24 dalının seçilip seçilmediğini kaydet.
+2. Aynı çerçevede $p2 ve $p3 değerlerini kaydet.
+3. $f56560 çerçevesinde $p3 ve $p4 değerlerinin bunlarla birebir eşleştiğini doğrula.
+4. $p4 dizisinin ilk iki Variant işaretçisini ve ikinci Variant'ın ilk i32 tür alanını oku; yalnızca ikinci Variant STRING ise onun payload pointer/uzunluğunu izle.
+5. Bu Variant payload adresinin 0x14EEA60 adayıyla ilişkisini pointer/veri içeriği düzeyinde test et; eşitlik yoksa aynı örnek olduğu varsayılmamalıdır.
+
+Bu aşama, 29 byte'lık örneğin içeriğini tekrar bulmaya değil, daha önce bulunan örneğin çağrı argüman dizisine hangi parametrelerle ulaştığını doğrulamaya yöneliktir.
+
+
+
+## Yirmi dokuzuncu aşama — p_args adresinin f2316 içindeki kaynak alanına kadar izlenmesi
+
+- İnceleme tarihi: 2026-12-10.
+- Kaynaklar: `ko_trace_functions.txt` içindeki tam `$f2316` gövdesi; `ko_functions.txt` içindeki `$f7421` ve `$f56560` imzaları/gövdeleri.
+- Bu aşama, 28. aşamadaki koşullu parametre aktarımını düzeltip daha alt seviyedeki kaynak alanına kadar izler. 27. aşamadaki Base64/29-byte eşleşmesi tekrarlanmamıştır.
+
+### 1. Çağrı noktasındaki kesin argümanlar
+
+`$f2316` içindeki ilgili `call $f7421` öncesinde altı argüman sırasıyla şu değerlerdir:
+
+1. `$p4`
+2. `$p5`
+3. `$l12`
+4. yerel `$p3`
+5. `$l7 + 472`
+6. `$l7 + 460`
+
+Buradaki dördüncü argüman, `$f2316` fonksiyonunun girişte aldığı `$p3` parametresi olarak yorumlanmamalıdır. İlgili kod yolunda yerel `$p3`, çağrıdan önce tekrar atanır.
+
+### 2. Yerel p3'ün yeniden atanması
+
+Çağrıdan önceki belirleyici WAT dizisi:
+
+```wat
+local.get $p5
+i32.const 2
+i32.shl
+i32.add
+local.tee $p5
+i32.load offset=4
+local.tee $p3
+```
+
+Bu noktada yerel `$p3`, o anda `$p5`'in gösterdiği adresten `offset=4` alanı okunarak elde edilir. Dolayısıyla `$f7421.p3`'e aktarılan değer, doğrudan `$f2316.p3` giriş parametresinin kendisi değildir; bir önceki tablo/kayıt erişiminden çıkarılan pointer/değer adayıdır.
+
+### 3. Bu değerin daha önceki kaynak yolu
+
+Aynı kod yolunda:
+
+- `$p5`, önce `$p1 + 444` adresinden yüklenen taban değerine ayarlanır.
+- `$l7 + 788` alanından alınan indeks, 4-byte ölçeğiyle kullanılarak bu tablodan bir kayıt/işaretçi okunur.
+- Okunan kaydın `offset=4` alanı döngü sınırını belirleyen değer olarak kullanılır.
+- Döngü sonunda yeni indeks hesaplanır; tablo içindeki ilgili kayıt adresi yeniden oluşturulur.
+- Bu kayıttan alınan `offset=4` alanı yerel `$p3`'e atanır ve `$f7421` çağrısına dördüncü argüman olarak verilir.
+
+Bu kod, `$f7421.p3`'ün `$f2316`'daki kayıt/tablo erişiminden türetildiğini kanıtlar. Ancak yalnızca bu WAT kesiti, kaydın semantik adını veya alanın doğrudan bir Variant dizisi olup olmadığını kanıtlamaz.
+
+### 4. Wrapper'a uzanan koşullu aktarımın güncel eşlemesi
+
+Eğer `$f7421` çağrısı `[$p0] == 24` dalından geçerse, önceki aşamada çözülen dolaylı çağrı argümanları nedeniyle:
+
+- `$f56560.p3 ← $f7421.p2 ← $f2316.l12`
+- `$f56560.p4 ← $f7421.p3 ← $f2316` içinde kayıt/tablo erişiminden yeniden atanmış yerel `$p3`
+
+Önceden doğrulanan `$f56560` eşlemesinde `p3` argüman sayısı, `p4` ise Variant işaretçileri dizisi taban adresidir. Bu nedenle `$f2316.l12`, wrapper argüman sayısına; yeniden atanmış yerel `$p3` ise `p_args` taban adresine giden statik adaylardır. Bağlantı, `$f7421`'in 24 dalının seçilmesi koşuluna bağlıdır; 29-byte örnekte bu dalın runtime'da seçildiği henüz ayrıca doğrulanmamıştır.
+
+### 5. Kanıt sınırları ve düzeltme
+
+**Kesinleşen:**
+- `$f2316` çağrı noktasında `$f7421`'e verilen dördüncü argüman yerel `$p3`'tür.
+- Bu yerel `$p3`,  çağrıdan hemen önce `$p5` tabanlı bir adresten `offset=4` yüklenerek yeniden atanır.
+- İlgili kod yolunda `$p5`,  `$p1 + 444` alanından alınan tablo tabanıyla başlatılır; indeksleme ve kayıt alanı okumalarıyla kaynak değer türetilir.
+- `$f7421`'in 24 dalı seçilirse bu değer `$f56560.p4`'e, `$l12` ise `$f56560.p3`'e aktarılır.
+
+**Henüz kanıtlanmayan:**
+- Bu kayıt alanının semantik olarak Variant pointer dizisi olduğunun kesinliği.
+- Bu kod yolundaki `$f7421` çağrısında `[$p0] == 24` koşulunun gerçek 29-byte gönderim için sağlanması.
+- Türetilen pointer'ın `0x14EE6A60` Base64 metninin adresine veya onun içeriğine doğrudan eşit/bağlı olması.
+- `$l12`'nin gerçek örnekteki sayısal değeri ve dizideki elemanların Variant türleri.
+
+**Düzeltme notu:** 28. aşamadaki `$f56560.p4 ← $f7421.p3) aktarım eşlemesi doğrudur; ancak bunu `$f2316`'nın giriş parametresi `$p3`'ü olarak okumak doğru değildir. Burada aktarılan değer, `$f2316) gövdesinde yeniden atanmış yerel `$p3`'tür.
+
+
+## Otuzuncu aşama — f6705 STRING dalının UTF-8 çıkış yolunun ayrıştırılması
+
+- İnceleme tarihi: 2026-12-10.
+- Kaynaklar:
+  - `index_wat_part_003.wat`, `$f6705`, satır 608347 ve devamı.
+  - `index_wat_part_001.wat`, `$f442`, satır 17378 ve devamı.
+  - `index_wat_part_001.wat`, `$f576`, satır 57435 ve devamı.
+- Önceki aşamalarda doğrulanan callback 458, STRING Variant dalı ve WebSocket wrapper bağlantısı yeniden araştırılmamıştır. Bu aşama yalnızca STRING dalının dönüşüm/çıktı yolunu ayrıştırır.
+
+### 1. STRING dalının seçimi
+
+`$f6705` imzası dört adet i32 parametre ve bir i32 sonuç içerir. Fonksiyon, seçilen Variant işaretçisini `$p0 + ($p1 * 4)` adresinden alır; Variant'ın ilk i32 alanını okuyup 1 çıkararak `br_table` ile tür dalını seçer.
+
+Daha önce çalışma zamanında STRING türü olarak kaydedilen değer `4` için `4 - 1 = 3` olur. `br_table` sıralamasındaki indeks 3, `$B2` dalına karşılık gelir. Dolayısıyla aşağıdaki statik yol, tür alanı gerçekten 4 olduğunda seçilen STRING dalıdır.
+
+### 2. STRING dalındaki çağrı sırası
+
+`$B2` dalında görülen sıra:
+
+1. `$f362(4, 0)` ile dört byte'lık bir yardımcı/çıktı nesnesi ayrılır.
+2. Geçici stack alanı `$l4 + 12`, `$f442` çağrısına çıktı adresi olarak verilir; kaynak Variant işaretçisi `$p0`, üçüncü argüman ise 0'dır.
+3. Ayrılan nesne işaretçisi ile `$f442` sonucunun tutulduğu stack adresi `$f576` fonksiyonuna verilir.
+4. `$f576` dönüşünden sonra `$f6705`, elde edilen nesnenin veri işaretçisiyle ilişkili değeri `$p2` üzerinden, nesne işaretçisini ise `$p3` üzerinden çıktı alanlarına yazar.
+5. Dal, tür sonucu olarak 4 döndürür.
+
+Bu statik sıra, kaynak Variant → String ara nesnesi → UTF-8 byte dizisi dönüşümünü gösterir. Ancak gerçek 29-byte örnekte bu dalın kullanıldığına dair yeni bir canlı parametre kaydı bu aşamada alınmamıştır.
+
+### 3. f576'nın byte üretim davranışı
+
+`$f576` gövdesi, String nesnesinin 32-bit kod noktalarını dolaşır. Kod noktası aralıklarına göre çıktı uzunluğunu 1, 2, 3, 4, 5 veya 6 byte olarak hesaplar; byte'ları `i32.store8` ile hedef belleğe yazar ve sonuna sıfır byte koyar.
+
+Bu nedenle `$f576`, bu çağrı yolunda Base64 algoritması değil, String içeriğini byte dizisine kodlayan UTF-8/çok-byte karakter dönüşüm rutinidir. Gövdede Base64 alfabesi, 6-bit gruplama veya Base64 padding işlemi gösterilmemiştir.
+
+### 4. 29-byte örneğiyle ilişki ve kesinlik sınırı
+
+**Kesinleşen statik bulgular:**
+- `$f6705` STRING türü 4 için ayrı bir `$B2` dalına sahiptir.
+- Bu dal `$f442` ardından `$f576` çağırır.
+- `$f576` String kod noktalarını byte'lara dönüştürür ve byte'ları belleğe yazar.
+- `$f6705` dönüşünde veri işaretçisiyle ilişkili çıktı `$p2`, byte dizisi nesnesiyle ilişkili çıktı `$p3` üzerinden verilir.
+
+**Henüz kanıtlanmayanlar:**
+- 27. aşamadaki `0x14EE6A60` adresinin bu çağrıda `$f6705`'e giren kaynak Variant'ın String verisi veya `$f576` çıktısı olması.
+- Gerçek 29-byte gönderimde `$f6705` STRING dalının çalıştığı ve `$p2/$p3` çıktılarının hangi adres/değerlere sahip olduğu.
+- Base64 metninin ilk kez hangi fonksiyon/işlem tarafından oluşturulduğu. Mevcut bulgu, Base64 metninin üretimini değil, mevcut String değerinin byte'lara aktarılmasını açıklıyor.
+- `$f442` içinde kaynak Variant'dan String nesnesine yapılan tüm alt dönüşümün, 29-byte örnekteki özgün kaynağı koruyup korumadığı.
+
+### 5. Sonraki dar hedef
+
+Aynı Base64 bellek araması veya WebSocket eşlemesi tekrarlanmayacaktır. Bir sonraki statik/runtime inceleme, `$f6705`'e verilen kaynak Variant'ın oluşturulduğu/atanmış olduğu önceki çağrı noktasına odaklanmalıdır. Canlı çağrıda `$f6705` parametreleri ile `$p2/$p3` çıkışları yakalanmadan `0x14EE6A60` eşlemesi kesin kabul edilmeyecektir.
