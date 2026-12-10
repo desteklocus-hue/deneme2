@@ -2591,24 +2591,24 @@ Bu kontroller yeni 29-byte yakalama veya Base64 araması değildir; daha önce b
 ## Otuz ikinci aşama — 0x14EE6A60 adresinin callback exchange alanıyla eşleşmesi
 
 - İnceleme tarihi: 2026-12-10.
-- Kaynaklar: `$f56560` WAT gövdesi; Godot `library_godot_javascript_singleton.js) içindeki `godot_js_wrapper_object_call) döngüsü; önceki DevTools yakalamasındaki `$var6` bellek alanları.
+- Kaynaklar: `$f56560` WAT gövdesi; Godot `library_godot_javascript_singleton.js` içindeki `godot_js_wrapper_object_call` döngüsü; önceki DevTools yakalamasındaki `$var6` bellek alanları.
 
 ### 1. f56560 içindeki exchange alanının kesin adresi
 
 `$f56560`, `$a.Af` çağrısına şu stack alanlarını verir:
-- `$l6 + 24`: `godot_js_wrapper_ex) exchange alanı.
+- `$l6 + 24`: `godot_js_wrapper_ex` exchange alanı.
 - `$l6 + 16`: `p_lock` çıktı alanı.
 - `$p0`: JavaScript çağrısının dönüş değerinin yazılacağı Variant hedefi.
 
-Çağrıdan sonra WAT, `$a.Af` dönüş türünü ve aynı `$l6 + 24` exchange alanını `$f8080`'e verir; `$f8080) sonucu `$p0` Variant hedefine yazar. Bu nedenle `$p0` giriş argüman dizisi değildir; dönüş Variant hedefidir. Önceki DevTools `var0Fields) dökümü `$p0` belleğinden alındıysa, onun alanları `p_args` olarak yorumlanmamalıdır.
+Çağrıdan sonra WAT, `$a.Af` dönüş türünü ve aynı `$l6 + 24` exchange alanını `$f8080`'e verir; `$f8080` sonucu `$p0` Variant hedefine yazar. Bu nedenle `$p0` giriş argüman dizisi değildir; dönüş Variant hedefidir. Önceki DevTools `var0Fields` dökümü `$p0` belleğinden alındıysa, onun alanları `p_args` olarak yorumlanmamalıdır.
 
 ### 2. JavaScript wrapper'ın exchange alanını nasıl kullandığı
 
-Godot JavaScript tarafındaki `godot_js_wrapper_object_call) uygulaması:
-1. `i = 0 .. p_argc-1) döngüsü kurar.
-2. Her turda `convert(p_args, i, p_exchange, p_lock)) çağırır.
+Godot JavaScript tarafındaki `godot_js_wrapper_object_call` uygulaması:
+1. `i = 0 .. p_argc-1` döngüsü kurar.
+2. Her turda `convert(p_args, i, p_exchange, p_lock)` çağırır.
 3. Dönüş türü ve exchange içeriğinden JS argümanını oluşturur.
-4. Varsa `freeLock(p_lock, type)) çağırır.
+4. Varsa `freeLock(p_lock, type)` çağırır.
 5. Döngü tamamlandıktan sonra `obj[method](...args)` çağrısını yapar.
 
 Kaynak: https://github.com/godotengine/godot/blob/b05456ca643b6c2cff572a2e25b95a94de5a6b51/platform/web/js/libs/library_godot_javascript_singleton.js
@@ -2618,9 +2618,9 @@ Dolayısıyla WebSocket gönderim breakpoint'i `obj[method](...args)` satırınd
 ### 3. Önceden kaydedilmiş pointer eşleşmesi
 
 29-byte örneğine ait önceki DevTools görüntüsünde:
-- `$var6` bellek tabanı: `0xAC90F0).
+- `$var6` bellek tabanı: `0xAC90F0`.
 - `$var6` alan indeksi 6, yani `$var6 + 24`: `0x14EE6A60`.
-- `0x14EE6A60` adresindeki içerik: `A0BBAAAAAAAAqlUOAFfaV28ZyBTEK077COILVao=) ve hemen ardından komşu `H) byte'ı.
+- `0x14EE6A60` adresindeki içerik: `A0BBAAAAAAAAqlUOAFfaV28ZyBTEK077COILVao=` ve hemen ardından komşu `H` byte'ı.
 - Bu Base64 metninin çözümü, önceki WebSocket yakalamasındaki 29 byte ile eşleşmiştir.
 
 WAT'taki `$l6 + 24` = exchange eşlemesi ve DevTools'taki `$var6 + 24` = `0x14EE6A60` gözlemi birlikte değerlendirildiğinde, aday adres artık yalnızca rastgele bir WASM bellek metni değildir: aynı gönderim breakpoint'inde callback exchange alanının tuttuğu pointer değeriyle eşleşmektedir.
@@ -2629,7 +2629,7 @@ WAT'taki `$l6 + 24` = exchange eşlemesi ve DevTools'taki `$var6 + 24` = `0x14EE
 
 **Kesinleşen:**
 - `$f56560` exchange alanı `$l6 + 24`'tür.
-- `$var6`, bu fonksiyon çerçevesindeki `$l6) yerel alanına karşılık gelir; `$var6 + 24` önceki yakalamada `0x14EE6A60` değerini taşımıştır.
+- `$var6`, bu fonksiyon çerçevesindeki `$l6` yerel alanına karşılık gelir; `$var6 + 24` önceki yakalamada `0x14EE6A60` değerini taşımıştır.
 - Bu adresin içeriği, 29-byte WebSocket payload'ının Base64 gösterimiyle eşleşmiştir.
 - `$f6705` STRING kolu exchange alanına UTF-8 veri pointer'ı yazar; JS wrapper bu alanı her argüman dönüşümünde kullanır.
 
