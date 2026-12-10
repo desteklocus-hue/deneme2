@@ -2494,3 +2494,67 @@ Sonraki inceleme, 29-byte örneğin gerçek $f56560 / $a.Af çağrısında kulla
 3. Bu String'in oluşturulduğu çağrı noktasını geriye doğru izle; $f6705 yalnızca runtime pointer eşleşmesi çıkarsa bu zincire dahil edilsin.
 4. Base64 üretici adayı ancak 29-byte örnekle aynı çağrı zincirinde, yazma/pointer/length kanıtıyla doğrulanırsa rapora kesin bulgu olarak eklensin.
 
+
+
+## Otuz birinci aşama — f6705 callback 458'in f56560 → a.Af çağrısıyla eşleştirilmesi
+
+- İnceleme tarihi: 2026-12-10.
+- Kaynaklar:
+  - `index_wat_part_019.wat`, `$f56560`, satır 540597 ve devamı.
+  - `index_wat_part_021.wat`, `$e0` fonksiyon tablosu, satır 735609 ve devamı.
+  - `index_wat_part_003.wat`, `$f6702`, satır 608193; `$f6705`, satır 608347.
+  - `index_wat_part_019.wat`, `$f6705` doğrudan çağrı noktaları: `$f56512` (535951), `$f56629` (543847; iki çağrı), `$f56705` (548844), `$f57024` (578733).
+
+### 1. Fonksiyon tablosundaki kesin indeks
+
+- `$e0` element segmenti `(i32.const 1)` tabanıyla başlar.
+- Segmentte `$f6705` girdisinden önce 457 fonksiyon girdisi bulunur.
+- Bu nedenle `$f6705` fonksiyon tablosu indeksi 458'dir.
+- Hemen sonraki tablo girdisi `$f6702` olduğundan indeksi 459'dur.
+- Bu sayım, WAT element segmentindeki gerçek sıra üzerinden yapılmıştır; yalnızca fonksiyon adından indeks tahmini değildir.
+
+### 2. f56560 ile callback indekslerinin bağlantısı
+
+`$f56560` gövdesindeki `call $a.Af` öncesinde iki sabit değer hazırlanır:
+
+- `i32.const 458`
+- `i32.const 459`
+
+Aynı çağrıda ilk değer, element tablosunda `$f6705`'e; ikinci değer `$f6702)'ye karşılık gelir. Dolayısıyla `$f56560 → $a.Af` köprüsüne verilen callback indeksleri statik olarak `$f6705` ve `$f6702` fonksiyonlarıyla eşleşir.
+
+Önemli ayrım: `$f56560` gövdesinde doğrudan `call $f6705` yoktur. Bağlantı, `$a.Af` çağrısına verilen fonksiyon tablosu indeksleri üzerinden kurulur.
+
+### 3. Callback fonksiyonlarının davranışı
+
+- `$f6705`, dört i32 parametre alan ve i32 sonuç döndüren `$t10` tipindedir. `p0 + p1*4` adresinden Variant işaretçisini alır, Variant türüne göre dallanır ve çıktı alanlarını `p2/p3` üzerinden doldurur.
+- STRING türü 4 dalında `$f442` ve ardından `$f576` çağrılır. Bu dal Variant String değerinin UTF-8 byte temsiline dönüştürülmesidir; Base64 kodlama algoritması değildir.
+- `$f6702`, iki parametreli cleanup yoludur. İkinci parametre 4 olduğunda referans sayısını azaltıp ilgili String/nesne belleğini serbest bırakma işlemleri yapar. Bu, 459 callback'inin dönüştürülmüş değerin yaşam döngüsü/temizliğiyle ilişkili olduğunu destekler.
+
+### 4. Doğrudan çağıranların envanteri
+
+`$f6705` için WAT'ta beş doğrudan `call` noktası bulundu:
+
+| Çağıran | Çağrı sayısı |
+|---|---:|
+| `$f56512` | 1 |
+| `$f56629` | 2 |
+| `$f56705` | 1 |
+| `$f57024` | 1 |
+
+Bu çağrılar, callback olarak tabloya eklenmiş olmasından ayrı olarak, başka Variant dönüşüm/çağrı yardımcılarının içindeki doğrudan kullanım noktalarıdır. Hiçbiri tek başına 29-byte Base64 örneğinin üretildiğini kanıtlamaz.
+
+### 5. Base64 üreticisi açısından düzeltme
+
+- `$f6705`'in 458 callback indeksiyle `$f56560)'ın `$a.Af` çağrısına verildiği artık kesinleşmiştir.
+- Bu ilişki, `$f6705)'in Base64 metnini ürettiğini göstermez. Callback, köprü çağrısının Variant dönüşüm/çıktı tarafında kullanılıyor görünmektedir; callback'in tam çalışma zamanı yönü için `$a.Af` JavaScript wrapper davranışı ayrıca doğrulanmalıdır.
+- Önceki aşamalarda izlenen `$f56560.p4) / `p_args` yolu, köprüye verilen argüman dizisi için ayrı bir izdir. 29-byte Base64 metninin bu argümanlardan hangisinde bulunduğu pointer düzeyinde henüz kanıtlanmamıştır.
+- `index_wat_part_022.wat` veri dizgesinde `raw_to_base64`, `variant_to_base64` ve `utf8_to_base64` method adları bulunur. Bunlar Godot Marshalls API adlarının WASM veri bölümünde bulunduğunu gösterir; hangi fonksiyonun 29-byte örnekte çağrıldığı henüz eşlenmemiştir.
+
+### 6. Sonraki hedef
+
+1. `$f56560.p4) üzerinden gelen `p_args` dizisinin gerçek Variant elemanlarını, 29-byte örneğin aynı runtime çağrısında çözmek.
+2. `raw_to_base64`, `variant_to_base64` ve `utf8_to_base64` method kayıtlarının WASM fonksiyon/tablo hedeflerini ayırmak.
+3. 29-byte ham verinin hangi PackedByteArray/Variant kaynağından geldiğini ve Base64 String'in ilk yazıldığı WASM adresini bulmak.
+4. Bu üretim adresi ile `0x14EE6A60` adayını aynı runtime çağrısında pointer ve içerik üzerinden eşleştirmek.
+
+Bu aşama Base64 üreticisini bulmuş sayılmaz. Yeni kesin sonuç, callback 458/459 eşleşmesi ve `$f6705)'in gönderim köprüsündeki gerçek callback konumudur.
