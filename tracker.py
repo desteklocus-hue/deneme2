@@ -1460,6 +1460,7 @@ class CaptureService(QThread):
             const mapped = exportMap || [];
             const targetMatches = mapped.filter(item => item.kind === 0 && TARGETS.has(item.index));
             const exportedTables = [];
+            const exportedMemories = [];
             if (exportsObject) {
                 for (const name of runtimeNames) {
                     const value = exportsObject[name];
@@ -1468,14 +1469,39 @@ class CaptureService(QThread):
                         summary.targetEntries = summary.entries.filter(entry => TARGET_TABLE_INDEXES.has(entry.index));
                         exportedTables.push(summary);
                     }
+                    if (typeof WebAssembly.Memory === "function" && value instanceof WebAssembly.Memory) {
+                        try {
+                            const memoryBuffer = value.buffer;
+                            exportedMemories.push({
+                                name,
+                                accessible: !!memoryBuffer,
+                                byteLength: memoryBuffer ? memoryBuffer.byteLength : null,
+                                pages: memoryBuffer ? memoryBuffer.byteLength / 65536 : null,
+                                shared: typeof SharedArrayBuffer === "function" &&
+                                    memoryBuffer instanceof SharedArrayBuffer
+                            });
+                        } catch (memoryError) {
+                            exportedMemories.push({
+                                name,
+                                accessible: false,
+                                error: String(memoryError)
+                            });
+                        }
+                    }
                 }
             }
+            const importedMemoryDescriptors = imports
+                .filter(item => item.kind === "memory")
+                .map(item => ({module: item.module, name: item.name, kind: item.kind}));
             report("wasm_instance_v2", {
                 source,
                 responseUrl: meta && meta.url || "",
                 byteLength: meta && meta.byteLength || null,
                 moduleImportCount: imports.length,
                 moduleImports: imports,
+                importedMemoryDescriptors,
+                exportedMemoryCount: exportedMemories.length,
+                exportedMemories,
                 moduleExportCount: moduleExports.length,
                 moduleExports,
                 runtimeExportNames: runtimeNames,
