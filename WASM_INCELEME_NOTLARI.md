@@ -785,7 +785,7 @@ br_table $B5 $B4 $B3 $B2 $B1
 
 ### Sonraki hedef
 
-1. `$f6705)'in dört parametresinin çağrı anındaki anlamını, özellikle `$p2) ve `$p3)'ün çıktı/değer alanlarını, callback çağrı sözleşmesi üzerinden kesinleştir.
+1. `$f6705)'in dört parametresinin çağrı anındaki anlamını, özellikle `$p2) ve `$p3`'ün çıktı/değer alanlarını, callback çağrı sözleşmesi üzerinden kesinleştir.
 2. İkinci Variant'ın tür alanını ve payload alanını izle; tür 24 dalı çalışıyorsa vtable offset 52'deki gerçek fonksiyon indeksini ve hedefini çöz.
 3. Callback'in ürettiği JavaScript değerini `_godot_js_websocket_send)'e kadar izle. Aradaki JS wrapper dönüşümünü ve son `p_buf`/`p_buf_len` değerlerini bağlamadan gerçek gönderim tamponu adresi/uzunluğu açıklanmış sayılmaz.
 
@@ -2352,26 +2352,26 @@ Aynı kod yolunda:
 - `$l7 + 788` alanından alınan indeks, 4-byte ölçeğiyle kullanılarak bu tablodan bir kayıt/işaretçi okunur.
 - Okunan kaydın `offset=4` alanı döngü sınırını belirleyen değer olarak kullanılır.
 - Döngü sonunda yeni indeks hesaplanır; tablo içindeki ilgili kayıt adresi yeniden oluşturulur.
-- Bu kayıttan alınan `offset=4` alanı yerel `$p3)'e atanır ve `$f7421` çağrısına dördüncü argüman olarak verilir.
+- Bu kayıttan alınan `offset=4` alanı yerel `$p3`'e atanır ve `$f7421` çağrısına dördüncü argüman olarak verilir.
 
-Bu kod, `$f7421.p3)'ün `$f2316)'daki kayıt/tablo erişiminden türetildiğini kanıtlar. Ancak yalnızca bu WAT kesiti, kaydın semantik adını veya alanın doğrudan bir Variant dizisi olup olmadığını kanıtlamaz.
+Bu kod, `$f7421.p3`'ün `$f2316`'daki kayıt/tablo erişiminden türetildiğini kanıtlar. Ancak yalnızca bu WAT kesiti, kaydın semantik adını veya alanın doğrudan bir Variant dizisi olup olmadığını kanıtlamaz.
 
 ### 4. Wrapper'a uzanan koşullu aktarımın güncel eşlemesi
 
 Eğer `$f7421` çağrısı `[$p0] == 24` dalından geçerse, önceki aşamada çözülen dolaylı çağrı argümanları nedeniyle:
 
-- `$f56560.p3 leftarrow $f7421.p2 leftarrow $f2316.l12`
-- `$f56560.p4 leftarrow $f7421.p3 leftarrow $f2316` içinde kayıt/tablo erişiminden yeniden atanmış yerel `$p3`
+- `$f56560.p3 ← $f7421.p2 ← $f2316.l12`
+- `$f56560.p4 ← $f7421.p3 ← $f2316` içinde kayıt/tablo erişiminden yeniden atanmış yerel `$p3`
 
-Önceden doğrulanan `$f56560` eşlemesinde `p3` argüman sayısı, `p4` ise Variant işaretçileri dizisi taban adresidir. Bu nedenle `$f2316.l12`, wrapper argüman sayısına; yeniden atanmış yerel `$p3` ise `p_args` taban adresine giden statik adaylardır. Bağlantı, `$f7421)'in 24 dalının seçilmesi koşuluna bağlıdır; 29-byte örnekte bu dalın runtime'da seçildiği henüz ayrıca doğrulanmamıştır.
+Önceden doğrulanan `$f56560` eşlemesinde `p3` argüman sayısı, `p4` ise Variant işaretçileri dizisi taban adresidir. Bu nedenle `$f2316.l12`, wrapper argüman sayısına; yeniden atanmış yerel `$p3` ise `p_args` taban adresine giden statik adaylardır. Bağlantı, `$f7421`'in 24 dalının seçilmesi koşuluna bağlıdır; 29-byte örnekte bu dalın runtime'da seçildiği henüz ayrıca doğrulanmamıştır.
 
 ### 5. Kanıt sınırları ve düzeltme
 
 **Kesinleşen:**
-- `$f2316` çağrı noktasında `$f7421)'e verilen dördüncü argüman yerel `$p3)'tür.
-- Bu yerel `$p3), çağrıdan hemen önce `$p5) tabanlı bir adresten `offset=4` yüklenerek yeniden atanır.
-- İlgili kod yolunda `$p5), `$p1 + 444` alanından alınan tablo tabanıyla başlatılır; indeksleme ve kayıt alanı okumalarıyla kaynak değer türetilir.
-- `$f7421)'in 24 dalı seçilirse bu değer `$f56560.p4)'e, `$l12) ise `$f56560.p3)'e aktarılır.
+- `$f2316` çağrı noktasında `$f7421)'e verilen dördüncü argüman yerel `$p3`'tür.
+- Bu yerel `$p3`,  çağrıdan hemen önce `$p5) tabanlı bir adresten `offset=4` yüklenerek yeniden atanır.
+- İlgili kod yolunda `$p5`,  `$p1 + 444` alanından alınan tablo tabanıyla başlatılır; indeksleme ve kayıt alanı okumalarıyla kaynak değer türetilir.
+- `$f7421`'in 24 dalı seçilirse bu değer `$f56560.p4`'e, `$l12` ise `$f56560.p3`'e aktarılır.
 
 **Henüz kanıtlanmayan:**
 - Bu kayıt alanının semantik olarak Variant pointer dizisi olduğunun kesinliği.
@@ -2379,4 +2379,4 @@ Eğer `$f7421` çağrısı `[$p0] == 24` dalından geçerse, önceki aşamada ç
 - Türetilen pointer'ın `0x14EE6A60) Base64 metninin adresine veya onun içeriğine doğrudan eşit/bağlı olması.
 - `$l12)'nin gerçek örnekteki sayısal değeri ve dizideki elemanların Variant türleri.
 
-**Düzeltme notu:** 28. aşamadaki `$f56560.p4 leftarrow $f7421.p3) aktarım eşlemesi doğrudur; ancak bunu `$f2316)'nın giriş parametresi `$p3)'ü olarak okumak doğru değildir. Burada aktarılan değer, `$f2316) gövdesinde yeniden atanmış yerel `$p3)'tür.
+**Düzeltme notu:** 28. aşamadaki `$f56560.p4 ← $f7421.p3) aktarım eşlemesi doğrudur; ancak bunu `$f2316)'nın giriş parametresi `$p3`'ü olarak okumak doğru değildir. Burada aktarılan değer, `$f2316) gövdesinde yeniden atanmış yerel `$p3`'tür.
