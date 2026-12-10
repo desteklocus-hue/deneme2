@@ -2416,11 +2416,11 @@ Buna göre `$f56560` içindeki `call $a.Af` çağrısında:
 
 ### 2. f7421 üzerinden gerçek parametre aktarımı
 
-`$f7421`'in `[$p0] == 24) dalındaki `call_indirect` çağrısı, hedef fonksiyona sırasıyla `$l6`, `$f7421.p0`, `$f7421.p1`, `$f7421.p2`, `$f7421.p3` ve `$f7421.p5` değerlerini verir.
+`$f7421`'in `[$p0] == 24` dalındaki `call_indirect` çağrısı, hedef fonksiyona sırasıyla `$l6`, `$f7421.p0`, `$f7421.p1`, `$f7421.p2`, `$f7421.p3` ve `$f7421.p5` değerlerini verir.
 
 Çalışma zamanı stack'inde bu dolaylı hedefin `$f56560` olduğu görülmüştür. Bu dalda:
-- `$f56560.p3 ← $f7421.p2)
-- `$f56560.p4 ← $f7421.p3)
+- `$f56560.p3 ← $f7421.p2`
+- `$f56560.p4 ← $f7421.p3`
 
 C++ imzasıyla birlikte okunduğunda `$f7421.p2` = `p_args`, `$f7421.p3` = `p_argc` olur.
 
