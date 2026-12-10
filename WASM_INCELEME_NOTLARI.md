@@ -2815,3 +2815,78 @@ raw_ptr = *(uint32_t *)(*(uint32_t *)(V + 8) + 12)
 - Bu nedenle gerçek WASM ham tampon adresi `raw_ptr` henüz sayısal olarak bulunmadı.
 
 **Sonraki hedef:** GDScript `Platform.socket_send(handle, bytes)` çağrısındaki `bytes` Variant adresini, `Marshalls.raw_to_base64` çağrısına girerken tespit etmek. Bu tek adres bulunduğunda yukarıdaki kaynak-kod tabanlı formülle 29 byte'ın gerçek WASM pointer'ı ve uzunluğu hesaplanabilir.
+
+
+## Otuz beşinci aşama — $f6705 doğrudan çağrı noktalarının kaynak Variant eşlemesi
+
+- İnceleme tarihi: 2026-12-10.
+- Kaynak: `index_wat_part_019.wat`, doğrudan çağrı noktaları ve çevrelerindeki WAT gövdeleri.
+- Önceki aşamada listelenen beş doğrudan `call $f6705` noktası hedefli olarak açıldı. Amaç, çağrılara verilen kaynak Variant işaretçilerinin hangi parametrelerden geldiğini ayırmak ve bunları yanlışlıkla gerçek WebSocket gönderim çağrısıyla eşitlememektir.
+
+### 1. Doğrudan çağrıların somut argüman eşlemesi
+
+| Çağıran | WAT satırı | `$f6705` için p_args | p_pos | Kaynak Variant |
+|---|---:|---|---:|---|
+| `$f56512` | 536136 | `$l3 + 52` | 0 | `$l3 + 56` adresindeki yerel kayıt |
+| `$f56629` | 543884 | `$l4 + 4` | 0 | çağıranın `$p1` parametresi |
+| `$f56629` | 543895 | `$l4` | 0 | çağıranın `$p2` parametresi |
+| `$f56705` | 548873 | `$l4` | 0 | çağıranın `$p2` parametresi |
+| `$f57024` | 578793 | `$l3 + 8` | 0 | çağıranın `$p2` parametresi |
+
+Bu eşlemeler, her çağrıdan hemen önce stack üzerinde kurulan tek elemanlı Variant işaretçi dizilerinden çıkarılmıştır. Bu beş örnekte `p_pos=0`; dolayısıyla dönüştürülen kayıt ilgili tek elemanlı dizinin ilk elemanıdır.
+
+### 2. Çağrı bazında ek kanıt
+
+**`$f56512` — satır 536136**
+
+- `$l3 + 52` konumuna `$l3 + 56` yazılır; bu adres `p_args[0]` olur.
+- `$l3 + 56` yerel kaydının ilk 32-bit tür alanı önceden sıfırlanmıştır; devamındaki 16 byte veri alanına `$l5` yazılır.
+- `$f6705` dönüşümü için exchange alanı `$l3 + 88`, lock alanı `$l3 + 84` olarak hazırlanır.
+- Dönüşüm sonucu `$a.zf` çağrısına aktarılır.
+- Bu yerel kaydın tür alanının sıfır olması, bu çağrıyı Variant STRING/Base64 kaynağı olarak tanımlamaya izin vermez.
+
+**`$f56629` — satırlar 543884 ve 543895**
+
+- İlk çağrıda kaynak işaretçi `$p1`, ikinci çağrıda `$p2`'dir.
+- İki dönüşümün exchange alanları sırasıyla `$l4 + 24` ve `$l4 + 16`; lock alanları `$l4 + 12` ve `$l4 + 8`'dir.
+- İki dönüştürülmüş değer `$a.Bf` çağrısına aktarılır.
+- Bu fonksiyon iki Variant'ı JavaScript köprüsüne hazırlayan genel bir çağrı yoludur; bu parametrelerin hedef WebSocket gönderimindeki argümanlar olduğu statik gövdeden kanıtlanmış değildir.
+
+**`$f56705` — satır 548873**
+
+- Kaynak Variant işaretçisi çağıranın `$p2` parametresidir.
+- Exchange `$l4 + 8`, lock `$l4 + 4` alanındadır.
+- Dönüştürülmüş değer `$a._b` çağrısına verilir.
+- Bu çağrı da tek başına hedef gönderim çağrısına bağlanmamıştır.
+
+**`$f57024` — satır 578793**
+
+- Kaynak Variant işaretçisi çağıranın `$p2` parametresidir.
+- Exchange `$l3 + 16`, lock `$l3 + 12` alanındadır.
+- Dönüşümden sonra fonksiyon `$f576` çağrısını yapar ve devamında `$a.Df` yoluna gider.
+- Bu kullanım, `$f6705` dönüşümünün başka bir yardımcı işlemde de kullanıldığını gösterir; Base64 encoder olduğuna dair kanıt değildir.
+
+### 3. Bu aşamanın gönderim araştırmasına etkisi
+
+**Kesinleşen:**
+- Beş doğrudan çağrı noktasının her birinde `p_args`, `p_pos`, kaynak Variant işaretçisi, exchange ve lock alanları WAT üzerinden eşleştirildi.
+- Bu çağrıların hiçbiri yalnızca `call $f6705` içerdiği için 29-byte WebSocket gönderiminin kaynak Variant'ı olarak sınıflandırılamaz.
+- `$f6705` genel Variant → JavaScript dönüşüm callback'idir; farklı çağıranlar tarafından farklı amaçlarla kullanılmaktadır.
+
+**Henüz kanıtlanmayan:**
+- Gerçek gönderim çağrısında `$f56560.p3` üzerinden taşınan `p_args` dizisinin runtime adresi.
+- Bu dizinin ikinci elemanını gösteren `p_args[1]` Variant işaretçisinin sayısal değeri ve tür kodu.
+- Bu Variant'ın STRING olması halinde UTF-8 dönüşüm pointer'ının `0x14EE6A60` ile aynı çağrıya ait olduğunun runtime eşlemesi.
+- Önceki aşamalarda kaydedilen Base64 metninin ilk yazıldığı WASM talimatı.
+
+### 4. Sonraki hedef — genel çağrı noktalarından gerçek gönderim frame'ine dönmek
+
+Genel `$f6705` çağrı noktaları artık kaynak Variant eşlemesi bakımından ayrıştırıldı; bu beş fonksiyon üzerinde tekrar tarama yapılmamalı. Sonraki inceleme doğrudan gerçek gönderim anındaki `$f56560` frame'ine dönmelidir:
+
+1. `$f56560.p3` ile taşınan `p_args` dizisinin gerçek runtime adresini kaydet.
+2. `p_args[0]` ve `p_args[1]` işaretçilerini ayrı ayrı oku; 24-byte Variant kayıtlarının ilk 32-bit tür alanlarını karşılaştır.
+3. İkinci Variant'ın tür kodunu doğrula. STRING ise callback 458 / `$f6705` çağrısında `p_pos=1` ve `r_val->p` değerini kaydet.
+4. `r_val->p` değerini önceki gönderim breakpoint'inde görülen `0x14EE6A60` ile karşılaştır.
+5. Bu pointer eşleşmesi sağlanırsa, aynı kaynak Variant'ın oluşturulduğu WASM fonksiyonuna geriye doğru git; Base64 metninin ilk yazıldığı işlemi orada ara.
+
+Bu adımlar için yeni 29-byte örnek yakalamak veya Base64 metnini yeniden aramak gerekmiyor. WAT statik incelemesi bellek adresini ve runtime tür değerini tek başına veremediğinden, son iki eşlemenin debugger'da aynı gönderim çağrısı üzerinde alınması gerekir.
