@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KO Tracker - Yerel HTTP Koprusu
 // @namespace    KO-Tracker
-// @version      6.5
+// @version      6.6
 // @description  HTTP köprüsü, pasif WebSocket gözlemi ve Godot runtime tanısı
 // @author       KO Tracker
 // @match        https://play.mykoretro.com/*
@@ -258,7 +258,7 @@
         page.koTrackerMesajGonder({
             type: "runtime_probe",
             source: "tampermonkey",
-            version: "6.5",
+            version: "6.6",
             runtime: runtime,
             timestamp: Date.now()
         });
