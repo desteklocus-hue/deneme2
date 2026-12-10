@@ -40,7 +40,12 @@
         socketTraceInstalled: false,
         socketTraceCount: 0,
         socketTraceErrors: 0,
-        runtimeProbe: null
+        runtimeProbe: null,
+        lastObservedDataEnd: null,
+        lastObservedDataOffset: null,
+        lastObservedDataLength: null,
+        lastObservedDataAt: null,
+        lastInjectedLootFrame: null
     };
 
     let commandPolling = false;
@@ -742,6 +747,42 @@
     // 9. WEBSOCKET SEND HOOK
     // --------------------------------------------------
 
+    function observeOutgoingDataFrame(data) {
+        let bytes = null;
+        if (data instanceof ArrayBuffer) {
+            bytes = new Uint8Array(data);
+        } else if (ArrayBuffer.isView(data)) {
+            bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+        } else {
+            return;
+        }
+
+        // Wire DATA: 03 + uint64LE offset + AA55 + uint16LE payloadLen + payload + 55AA.
+        if (bytes.length < 15 || bytes[0] !== 0x03 ||
+            bytes[9] !== 0xAA || bytes[10] !== 0x55 ||
+            bytes[bytes.length - 2] !== 0x55 ||
+            bytes[bytes.length - 1] !== 0xAA) {
+            return;
+        }
+
+        const payloadLength = bytes[11] | (bytes[12] << 8);
+        if (bytes.length !== payloadLength + 15) return;
+
+        let offset = 0;
+        let multiplier = 1;
+        for (let i = 1; i <= 8; i++) {
+            offset += bytes[i] * multiplier;
+            multiplier *= 256;
+        }
+        if (!Number.isSafeInteger(offset)) return;
+
+        const innerLength = payloadLength + 6;
+        state.lastObservedDataOffset = offset;
+        state.lastObservedDataLength = innerLength;
+        state.lastObservedDataEnd = offset + innerLength;
+        state.lastObservedDataAt = Date.now();
+    }
+
     function installWebSocketSendHook(NativeWebSocket) {
         const proto = NativeWebSocket.prototype;
 
@@ -756,6 +797,9 @@
 
             if (url.includes("/tcp/")) {
                 const socketId = socketIds.get(this);
+
+                // Update passive wire-offset observation before forwarding unchanged bytes.
+                observeOutgoingDataFrame(data);
 
                 state.websocketSendCount++;
                 state.activeTcpSocketId = socketId || null;
@@ -1069,15 +1113,45 @@
 
     function sendLootThroughGameSocket(action, payload) {
         const appPayload = buildLootApplicationPayload(action, payload);
+        const socket = getGameSocketAdapter();
 
-        // Ham 5/9 byte oyun payload'ını socket.send'e vermek hatalıdır.
-        // Doğru offset ve Godot gönderim kuyruğu bağlantısı henüz mevcut değil.
-        throw new Error(
-            "Güvenli gönderim durduruldu. Uygulama payload'ı doğrulandı (" +
-            appPayload.length +
-            " byte), ancak gerçek istemci transport offset/_up_total/ACK durumu " +
-            "bağlanmadan socket.send üzerinden DATA çerçevesi gönderilmeyecek."
-        );
+        // Use the end of the latest complete DATA frame actually observed on this
+        // live connection. Never guess an offset from an old capture.
+        const observedAt = state.lastObservedDataAt;
+        const offset = state.lastObservedDataEnd;
+        if (!Number.isSafeInteger(offset) || !observedAt === null ||
+            (Date.now() - observedAt) > 15000) {
+            throw new Error(
+                "Canlı bağlantıda son 15 saniye içinde geçerli DATA offset'i gözlenmedi; gönderim iptal."
+            );
+        }
+
+        const frame = buildDataFrame(appPayload, offset);
+        const frameBytes = new Uint8Array(frame.bytes);
+        const base64 = bytesToBase64(frame.bytes);
+
+        // One-shot experimental send. This bypasses Godot's _up queue; a later
+        // client send may reuse the same logical offset unless the server/client
+        // protocol advances it. Result is therefore explicitly marked unverified.
+        socket.send(GAME_SOCKET_ID, base64);
+
+        const details = {
+            action: action,
+            socket_id: GAME_SOCKET_ID,
+            applicationPayloadHex: appPayload.map(b => b.toString(16).padStart(2, "0")).join(" "),
+            frameHex: frame.bytes.map(b => b.toString(16).padStart(2, "0")).join(" "),
+            frameBase64: base64,
+            usedOffset: offset,
+            innerLength: frame.innerLength,
+            proposedNextOffset: frame.nextOffset,
+            observedOffsetAt: observedAt,
+            sent: true,
+            serverAccepted: false,
+            clientQueueSynchronized: false,
+            warning: "Adaptör çağrıldı; sunucu kabulü ve Godot _up kuyruğu/sayaç senkronizasyonu henüz doğrulanmadı."
+        };
+        state.lastInjectedLootFrame = details;
+        return details;
     }
 
     // --------------------------------------------------
@@ -1143,7 +1217,7 @@
 
                 sendCommandResult(
                     command, true,
-                    "rtenv.ko.socket.send çağrıldı. Bu sonuç yalnızca adaptör çağrısını doğrular; sunucu kabulü ayrıca beklenir.",
+                    "Tek denemelik DATA çerçevesi rtenv.ko.socket.send adaptörüne verildi; sunucu kabulü ayrıca doğrulanmalı.",
                     Object.assign(details, {
                         value: value,
                         bundle_id: Number(payload.bundle_id) || 0,
