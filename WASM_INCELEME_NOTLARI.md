@@ -2363,7 +2363,7 @@ Eğer `$f7421` çağrısı `[$p0] == 24` dalından geçerse, önceki aşamada ç
 - `$f56560.p3 ← $f7421.p2 ← $f2316.l12`
 - `$f56560.p4 ← $f7421.p3 ← $f2316` içinde kayıt/tablo erişiminden yeniden atanmış yerel `$p3`
 
-Önceden doğrulanan `$f56560` eşlemesinde `p3` argüman sayısı, `p4` ise Variant işaretçileri dizisi taban adresidir. Bu nedenle `$f2316.l12`, `p_args` taban adresine; yeniden atanmış yerel `$p3` ise wrapper argüman sayısına (`p_argc`) giden statik adaylardır. Bağlantı, `$f7421`'in 24 dalının seçilmesi koşuluna bağlıdır; 29-byte örnekte bu dalın runtime'da seçildiği henüz ayrıca doğrulanmamıştır.
+Önceden doğrulanan `$f56560` eşlemesinde `p3` Variant işaretçileri dizisi taban adresidir (`p_args`), `p4` ise argüman sayısıdır (`p_argc`). Bu nedenle `$f2316.l12`, `p_args` taban adresine; yeniden atanmış yerel `$p3` ise wrapper argüman sayısına (`p_argc`) giden statik adaylardır. Bağlantı, `$f7421`'in 24 dalının seçilmesi koşuluna bağlıdır; 29-byte örnekte bu dalın runtime'da seçildiği henüz ayrıca doğrulanmamıştır.
 
 ### 5. Kanıt sınırları ve düzeltme
 
@@ -2386,7 +2386,7 @@ Eğer `$f7421` çağrısı `[$p0] == 24` dalından geçerse, önceki aşamada ç
 ## Otuzuncu aşama — p_args / p_argc sırasının düzeltilmesi ve Variant işaretçilerinin kaynağı
 
 - İnceleme tarihi: 2026-12-10.
-- Kaynaklar: `index_wat_part_001.wat` içindeki `$f2316) çağrı noktası; `ko_trace_functions.txt) içindeki tam `$f2316) gövdesi; `ko_functions.txt) içindeki `$f7421) ve `$f56560) gövdeleri; Godot JavaScriptBridge C++ çağrı sözleşmesi.
+- Kaynaklar: `index_wat_part_001.wat) içindeki `$f2316) çağrı noktası; `ko_trace_functions.txt) içindeki tam `$f2316) gövdesi; `ko_functions.txt) içindeki `$f7421) ve `$f56560) gövdeleri; Godot JavaScriptBridge C++ çağrı sözleşmesi.
 - Bu aşama, önceki aşamalardaki `$f56560.p3/p4) anlamlarını düzeltir. Önceki metinde bu iki parametre ters adlandırılmıştı.
 
 ### 1. Kesin C++ parametre sırası
@@ -2408,45 +2408,38 @@ godot_js_wrapper_object_call(
 
 Kaynak: https://github.com/godotengine/godot/blob/master/platform/web/javascript_bridge_singleton.cpp
 
-Dolayısıyla `$f56560) içindeki `call $a.Af` parametrelerinde:
-- `$f56560.p3` = `p_args), yani `const Variant **` işaretçi dizisinin taban adresi.
-- `$f56560.p4` = `p_argc), yani argüman sayısı.
+Buna göre `$f56560) içindeki `call $a.Af) çağrısında:
+- `$f56560.p3) = `p_args), yani `const Variant **) işaretçi dizisinin taban adresi.
+- `$f56560.p4) = `p_argc), yani argüman sayısı.
 
-Bu, önceki rapordaki “p3=argüman sayısı, p4=p_args” açıklamasını geçersiz kılar. Önceki bölümlerdeki bu açıklama bu aşama ile düzeltilmiştir.
+Önceki rapordaki “p3=argüman sayısı, p4=p_args” açıklaması yanlıştı; bu aşama ile düzeltilmiştir.
 
 ### 2. f7421 üzerinden gerçek parametre aktarımı
 
-`$f7421)'in `[$p0] == 24) dalındaki `call_indirect` çağrısı, altı parametreyi sırasıyla şu şekilde hedef fonksiyona verir:
+`$f7421)'in `[$p0] == 24) dalındaki `call_indirect) çağrısı, hedef fonksiyona sırasıyla `$l6), `$f7421.p0), `$f7421.p1), `$f7421.p2), `$f7421.p3) ve `$f7421.p5) değerlerini verir.
 
-1. `$l6)
-2. `$f7421.p0)
-3. `$f7421.p1)
-4. `$f7421.p2)
-5. `$f7421.p3)
-6. `$f7421.p5)
-
-Çalışma zamanı stack'inde bu dolaylı hedefin `$f56560) olduğu görülmüştür. Böylece bu dalda:
-- `$f56560.p3 leftarrow $f7421.p2)
-- `$f56560.p4 leftarrow $f7421.p3)
+Çalışma zamanı stack'inde bu dolaylı hedefin `$f56560) olduğu görülmüştür. Bu dalda:
+- `$f56560.p3 ← $f7421.p2)
+- `$f56560.p4 ← $f7421.p3)
 
 C++ imzasıyla birlikte okunduğunda `$f7421.p2) = `p_args), `$f7421.p3) = `p_argc) olur.
 
 ### 3. f2316 çağrı noktasından p_args kaynağı
 
-`$f2316)'nın ilgili `call $f7421) noktasında, çağrı argümanlarının altı parametreli imzaya göre sırası şöyledir:
+`$f2316)'nın ilgili `call $f7421) noktasındaki altı argüman, fonksiyon imzasına göre şöyledir:
 
-- `$f7421.p0 leftarrow $f2316) yerel `$p4)
-- `$f7421.p1 leftarrow $f2316) yerel `$p5)
-- `$f7421.p2 leftarrow $f2316.l12)
-- `$f7421.p3 leftarrow $f2316) yerel `$p3)
-- `$f7421.p4 leftarrow $l7 + 472)
-- `$f7421.p5 leftarrow $l7 + 460)
+- `$f7421.p0 ← $f2316) yerel `$p4)
+- `$f7421.p1 ← $f2316) yerel `$p5)
+- `$f7421.p2 ← $f2316.l12)
+- `$f7421.p3 ← $f2316) gövdesinde yeniden atanmış yerel `$p3)
+- `$f7421.p4 ← $l7 + 472)
+- `$f7421.p5 ← $l7 + 460)
 
-Burada `$l8) üzerinden önceden stack'te bulunan değer, altı argümanlı çağrının parametresi değildir; çağrıdan sonra kullanılmak üzere stack'te kalır. Bu nedenle argüman eşlemesi, çağrıdan hemen önceki altı değer üzerinden yapılmalıdır.
+`$l8) üzerinden önceden stack'te bulunan değer, altı parametreli çağrının argümanı değildir; çağrıdan sonra kullanılmak üzere stack'te kalır. Parametre eşlemesi çağrıdan hemen önceki altı değere göre yapılmıştır.
 
 ### 4. l12'nin Variant işaretçi dizisi olarak oluşturulması
 
-`$f2316) gövdesinde `$l12), daha önce şu şekilde hazırlanır:
+`$f2316) gövdesinde `$l12), şu WAT dizisiyle hazırlanır:
 
 ```wat
 local.get $l17
@@ -2461,7 +2454,9 @@ select
 local.set $l12
 ```
 
-Bu, koşula bağlı olarak `$l17 + $l9 * 24) adresini `$l12)'ye koyar; koşul sağlanmazsa sıfır seçilir. Sonraki argüman kurma döngüsünde her eleman için:
+Koşula bağlı olarak `$l17 + $l9 * 24) adresi `$l12)'ye yazılır; koşul sağlanmazsa sıfır seçilir.
+
+Sonraki argüman kurma döngüsünde her eleman için şu yazma yapılır:
 
 ```wat
 local.get $l12
@@ -2479,24 +2474,24 @@ i32.add
 i32.store
 ```
 
-yapılır. Bu yazma, `$l12 + i * 4) adresine bir işaretçi yerleştirir. İşaretçinin hedefi, seçilmiş Variant havuzunun taban adresi `$l18) üzerine 24-byte Variant kayıt adımıyla hesaplanır.
+Bu işlem `$l12 + i * 4) konumuna bir 32-bit işaretçi yazar. Hedef adres, seçilmiş Variant havuzunun tabanı `$l18) üzerine 24-byte Variant kayıt adımı eklenerek hesaplanır.
 
-Bunun sonucu:
-- `$l12), tek başına bir oyun byte tamponu değildir.
-- `$l12), her elemanı bir Variant kaydını gösteren 32-bit işaretçilerden oluşan `p_args) dizisidir.
-- İkinci argümanın işaretçisi, bu dizinin `+4) byte konumundaki girdidir: `*(uint32_t *)($l12 + 4)).
-- Her Variant kaydının tür alanı, ilgili Variant işaretçisinin gösterdiği kaydın başlangıcındadır. Gerçek 29-byte gönderimde ikinci Variant'ın türü ve payload adresi henüz runtime değeriyle eşleştirilmemiştir.
+Böylece:
+- `$l12), oyun byte tamponu değil, Variant işaretçilerinden oluşan `p_args) dizisidir.
+- Dizinin her elemanı bir Variant kaydına işaret eder.
+- İkinci argümanın Variant işaretçisi `*(uint32_t *)($l12 + 4)) konumundadır.
+- Variant tür kodu, ilgili Variant işaretçisinin gösterdiği kaydın başlangıcındadır.
 
-### 5. p_argc kaynağı ve sınır
+### 5. p_argc aktarımı ve kanıt sınırı
 
-`$f2316) çağrı noktasında yerel `$p3), bir kayıt alanından `offset=4) okunarak hazırlanır ve `$f7421.p3)'e verilir. 24 dalı ve `$f56560) hedefi seçildiğinde bu değer `$f56560.p4), yani C++ sözleşmesine göre `p_argc) konumuna ulaşır.
+`$f2316) çağrı noktasındaki yeniden atanmış yerel `$p3), `$f7421.p3)'e; 24 dalı ve `$f56560) hedefi seçildiğinde de `$f56560.p4)'e aktarılır. C++ çağrı sözleşmesi bu parametreyi `p_argc) olarak tanımlar. Dolayısıyla yerel `$p3), wrapper çağrısının argüman sayısıdır.
 
-Bu aşamada `p_args) dizisinin kaynak adresi ve her elemanın Variant havuzundaki adres hesabı statik olarak çözülmüştür. Fakat bu gönderimde `p_argc)'nin sayısal değeri, `p_args[1])'in gerçek pointer değeri ve ikinci Variant'ın tür/payload alanı henüz kaydedilmemiştir.
+Bu aşamada `p_args) dizisinin kaynağı ve elemanlarının Variant havuzundaki adres hesaplaması statik olarak çözüldü. Gerçek 29-byte gönderim için `p_args[1])'in sayısal pointer değeri ve ikinci Variant'ın tür/payload adresi henüz runtime'da eşleştirilmedi.
 
 ### 6. Sonuç ve önceki aşamalar için düzeltme
 
-**Yeni kesin sonuç:** 24 dalı üzerinden `$f56560)'a gidildiğinde `$f2316.l12) → `$f7421.p2) → `$f56560.p3) zinciri gerçek `p_args) dizisini taşır. Yerel `$f2316.p3) → `$f7421.p3) → `$f56560.p4) zinciri ise `p_argc)'yi taşır.
+**Yeni kesin sonuç:** `$f2316.l12 → $f7421.p2 → $f56560.p3) zinciri `p_args) dizisini taşır. Yeniden atanmış `$f2316.p3 → $f7421.p3 → $f56560.p4) zinciri ise `p_argc)'yi taşır.
 
-**Düzeltme:** 28. ve 29. aşamalarda `$f56560.p3) ile `$f56560.p4)'ün anlamları ters yazılmıştı. Bu bölümdeki C++ çağrı imzası ve WAT parametre aktarımı esas alınmalıdır. Eski bölümlerdeki ters açıklamalar tarihsel kayıt olarak kalır; teknik sonuç olarak kullanılmamalıdır.
+**Düzeltme:** 28. ve 29. aşamalarda `$f56560.p3) ile `$f56560.p4)'ün görevleri ters yazılmıştı. Bu bölümdeki C++ çağrı imzası ve WAT parametre aktarımı esas alınmalıdır.
 
-**Bir sonraki gerçek hedef:** `p_args[1]) işaretçisinin gösterdiği 24-byte Variant kaydının türünü ve STRING ise payload'ının `0x14EE6A60) adresindeki Base64 metniyle bağlantısını çözmek. Base64 metnini veya 29-byte WebSocket örneğini yeniden yakalamak gerekmiyor.
+**Bir sonraki hedef:** `p_args[1]) işaretçisinin gösterdiği 24-byte Variant kaydının türünü ve STRING ise payload'ının `0x14EE6A60) adresindeki Base64 metniyle bağlantısını çözmek. Base64 metnini veya 29-byte WebSocket örneğini yeniden yakalamak gerekmiyor.
