@@ -1076,7 +1076,7 @@
 
     page.koTrackerDurum = function () {
         const result = {
-            version: "6.5",
+            version: "6.6",
             bridgeUrl: BASE_URL,
             runtimeProbe: state.runtimeProbe,
             ready: state.ready,
@@ -1116,7 +1116,7 @@
         page.koTrackerMesajGonder({
             type: "bridge_test",
             source: "tampermonkey",
-            version: "6.5",
+            version: "6.6",
             message: "KO Tracker HTTP köprüsü çalışıyor.",
             timestamp: Date.now()
         });
@@ -1189,6 +1189,6 @@
         }, 500);
     }, 1500);
 
-    console.log("[KO TRACKER] Tampermonkey v6.5 hazır.");
+    console.log("[KO TRACKER] Tampermonkey v6.6 hazır.");
 
 })();
