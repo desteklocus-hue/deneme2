@@ -3040,3 +3040,79 @@ Bu kayıt, çağrının dolaylı function-table dispatch üzerinden gerçekleşt
 - Slot 475'i çağıran kesin dolaylı dispatch noktası.
 
 **Sonraki hedef:** Yeni Base64 veya 29-byte yakalaması yapmadan, gerçek gönderim breakpoint'inde `$f56560.p3`, `$f56560.p4`, `p_args[1]` ve Variant türünü birlikte kaydetmek. STRING ise `source_data_ptr` ve `source_char_count` okunmalı; callback 458'in `p_pos=1` turundaki exchange pointer'ı `0x14EE6A60` ile karşılaştırılmalıdır. Böylece kaynak Variant'ın kendisi, dönüştürülmüş UTF-8 çıktısından ayrı olarak tanımlanabilir.
+
+
+## Otuz sekizinci aşama — f56629 Variant girişlerinin ayrıştırılması ve slot 475 dispatch sınırının doğrulanması
+
+- İnceleme tarihi: 2026-12-10.
+- Kaynaklar:
+  - `index_wat_part_019.wat`, tam dosya (20.971.519 karakter; 796.438 satır).
+  - `index_wat_part_019.wat`, `$f56629` gövdesi, yaklaşık satır 543.847–543.895.
+  - `index_wat_part_021.wat`, `$e0` element segmenti.
+- Bu aşamada 29-byte örneği, Base64 metni, `$f6705` gövdesi veya UTF-8 dönüşümü yeniden incelenmedi.
+
+### 1. `$f56629` giriş Variant'larının gerçek stack yerleşimi
+
+`$f56629` dört adet i32 parametre alır: `$p0`, `$p1`, `$p2`, `$p3`. Fonksiyonun başlangıcında:
+
+- `$p1`, stack frame tabanı `$l4 + 4` adresine yazılır.
+- `$p2`, stack frame tabanı `$l4` adresine yazılır.
+- `$p3) sıfır değilse çağrı öncesinde byte olarak sıfırlanır.
+
+İlk dönüşüm çağrısı için `$f6705)'e verilen kaynak dizi tabanı `$l4 + 4), indeks 0'dır. Bu nedenle ilk dönüşümün kaynak Variant işaretçisi `$p1)'dir.
+
+İkinci dönüşüm çağrısı için kaynak dizi tabanı `$l4), indeks 0'dır. Bu nedenle ikinci dönüşümün kaynak Variant işaretçisi `$p2)'dir.
+
+Her iki çağrıda da `$f6705) ayrı çıktı/cleanup alanları alır. Dönüşlerden sonra:
+
+- İlk dönüşüm sonucu `$p1)'e alınır; ilk geçici nesne işaretçisi `$l5)'te tutulur.
+- İkinci dönüşüm sonucu `$p2)'ye alınır; ikinci geçici nesne işaretçisi `$l7)'de tutulur.
+- `$a.Bf), bu iki dönüştürülmüş sonucu ve ilgili geçici nesne işaretçilerini birlikte alır.
+- Fonksiyon, dönüşüm bayrakları set edilmişse iki geçici sonucu ayrı ayrı `$f6702) ile temizler.
+
+Bu gövde, iki giriş Variant'ının birbirinden bağımsız dönüştürüldüğünü ve ardından aynı `$a.Bf) çağrısında birlikte kullanıldığını statik olarak kanıtlar.
+
+### 2. `$f56629) ile gerçek gönderim Variant'ı arasındaki sınır
+
+Bu bulgu `$f56629.p1) ve `$f56629.p2)'nin gerçek WebSocket gönderiminde kullanılan `$f56560.p3) dizisinin elemanları olduğunu kanıtlamaz. İki fonksiyonun çağrı/dispatch ilişkisi ve runtime pointer eşleşmesi gösterilmeden bu iki yol birleştirilmeyecektir.
+
+Özellikle `$f56629)'un iki Variant'ı dönüştürmesi, `$f56560)'ın ikinci Variant'ının kaynağını açıklayan bir kanıt değildir; yalnızca karşılaştırma için ayrı bir dönüşüm örüntüsüdür.
+
+### 3. `$f56560) için dolaylı çağrı aramasının sonucu
+
+`index_wat_part_019.wat)'ın tam içeriğinde yapılan hedefli taramada:
+
+- Doğrudan `call $f56560) bulunmadı.
+- Doğrudan `call $f56629) bulunmadı.
+- `call_indirect $Uf (type $t6)) biçiminde 76 çağrı noktası bulundu. `$f56560) da `$t6) tipindedir; ancak aynı WASM fonksiyon tipini paylaşmak, bu 76 noktanın herhangi birinin çalışma zamanında slot 475'i çağırdığını kanıtlamaz.
+- Bu dolaylı çağrıların hedef indeksi, ilgili çağrı noktalarında stack'e önceden konmuş dinamik bir değer olarak verilir. Yalnızca `call_indirect) satırından veya fonksiyon tipinden slot 475'e ulaşan çağıran belirlenememektedir.
+
+Dolayısıyla slot 475'in `$f56560)'a karşılık geldiği önceki element-table eşlemesi korunur; fakat bu aşamada slot 475'e runtime'da yönelen belirli bir çağıran fonksiyon tespit edilmiş değildir. `i32.const 475) metin eşleşmesi tek başına table index kanıtı sayılmamıştır; WAT'ta aynı sayısal sabit başka amaçlarla da kullanılabilir.
+
+### 4. Güncel kesinlik tablosu
+
+**Kesinleşen:**
+- `$f56629.p1) ilk `$f6705) dönüşümünün kaynak Variant işaretçisidir.
+- `$f56629.p2) ikinci `$f6705) dönüşümünün kaynak Variant işaretçisidir.
+- İki dönüşüm ayrı stack alanları ve ayrı cleanup bayrakları kullanır.
+- İki dönüşüm sonucu aynı `$a.Bf) çağrısına aktarılır.
+- `$f56560) için `$t6) tipinde dolaylı çağrı adayları vardır; ancak statik tip eşleşmesi hedef slotu belirlemez.
+
+**Henüz kanıtlanmayan:**
+- `$f56629)'un gerçek çağıran fonksiyonu ve bu çağrının hangi runtime nesne/metod üzerinden yapıldığı.
+- `$f56629.p1/p2) ile `$f56560.p3) dizisi arasında pointer veya nesne kimliği eşleşmesi.
+- Slot 475'e yönelen belirli `call_indirect) noktasının çağıran fonksiyonu.
+- Gerçek gönderim çağrısındaki ikinci Variant'ın sayısal adresi, tür kodu ve kaynak String oluşturucusu.
+- Kaynak String'in ilk yazıldığı WASM işlemi.
+
+### 5. Sonraki dar hedef
+
+Bir sonraki inceleme `$f56560)'ın yalnızca `$t6) imzasını paylaşan tüm dolaylı çağrılara bakarak değil, slot 475'in çalışma zamanı hedef indeksini üreten vtable/dispatch alanını geriye doğru izleyerek yapılmalıdır.
+
+Öncelik sırası:
+1. Slot 475'i içeren `$e0) element-table sırasını ve table index başlangıcını sabit tut.
+2. `$t6) imzalı `call_indirect) noktalarında çağrı indeksinin yüklendiği nesne/vtable alanını belirle.
+3. Bu alanı 475'e eşitleyen nesne kurulumunu veya metod kaydını bul; yalnızca sabit 475 metin aramasıyla sonuç çıkarma.
+4. Çağrı hedefi `$f56560) olarak kanıtlanırsa, çağıranın `$p3) argüman dizisini oluşturan stack/store işlemlerini geriye izle.
+5. İkinci Variant işaretçisi ve tür/payload alanları ancak aynı çağrı yolunda adres ve bellek içeriğiyle eşleştirilirse kesinleştirilsin.
+
