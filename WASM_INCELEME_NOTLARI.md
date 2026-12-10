@@ -2451,7 +2451,7 @@ Tüm 22 WAT parçasında yapılan sembol taramasında beş adet doğrudan call $
 | index_wat_part_019.wat:548873 | $f56705 | Variant girdisini dönüştürür; sonucu $a._b çağrısına verir; gerekirse $f6702 ile temizler. |
 | index_wat_part_019.wat:578793 | $f57024 | Variant girdisini dönüştürür; ardından oluşan String nesnesini $f576 üzerinden byte dizisine aktarır ve $a.Df çağrısına verir. |
 
-Bu taramada index_wat_part_001.wat–index_wat_part_018.wat ve index_wat_part_020.wat–index_wat_part_022.wat içinde doğrudan call $f6705 bulunmadı. Bu ifade yalnızca doğrudan çağrıları kapsar; dolaylı fonksiyon tablosu dispatch'leri ayrı değerlendirilmelidir.
+Bu taramada index_wat_part_001.wat–index_wat_part_018.wat ve index_wat_part_020.wat–index_wat_part_022.wat içinde doğrudan call $f6705 bulunmadı. Bu ifade yalnızca doğrudan çağrıları kapsar; dolaylı fonksiyon tablosu dispatch'leri ayrı değerlendirilmelidir. Ayrıca index_wat_part_021.wat:735609 satırındaki $e0 element segmenti içinde $f6705 fonksiyon referansı da yer alır. Bu, fonksiyonun tabloya yerleştirildiğini gösterir; ancak bu aşamada tablo slot indeksi ve o slota yönelen call_indirect hedefleri eşleştirilmedi. Bu nedenle beş doğrudan çağrı noktası, toplam kullanım sayısı olarak yorumlanmamalıdır.
 
 ### 2. Çağrı imzasının gerçek kullanımı
 
