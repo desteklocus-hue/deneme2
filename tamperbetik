@@ -999,8 +999,8 @@
         let bytes;
 
         if (action === "open_bundle") {
-            // Mevcut uygulama protokolü: 0x24 + hedef/mob ID (uint32 LE).
-            bytes = [0x24].concat(uint32LE(payload.mob_id));
+            // Doğrulanmış uygulama payload'ı: 0x24 + bundle ID (uint32 LE).
+            bytes = [0x24].concat(uint32LE(payload.bundle_id));
         } else if (action === "get_item") {
             // Mevcut uygulama protokolü: 0x26 + bundle ID + item ID.
             bytes = [0x26]
@@ -1066,7 +1066,7 @@
             const payload = command.payload || {};
             const action = String(payload.action || "");
             const value = action === "open_bundle"
-                ? Number(payload.mob_id)
+                ? Number(payload.bundle_id)
                 : action === "get_item"
                     ? Number(payload.item_id)
                     : 0;
