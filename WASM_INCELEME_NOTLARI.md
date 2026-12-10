@@ -2406,7 +2406,7 @@ godot_js_wrapper_object_call(
 );
 ```
 
-Kaynak: https://github.com/godotengine/godot/blob/master/platform/web/javascript_bridge_singleton.cpp
+Kaynak: https://github.com/godotengine/godot/blob/4.5-stable/platform/web/javascript_bridge_singleton.cpp
 
 Buna göre `$f56560` içindeki `call $a.Af` çağrısında:
 - `$f56560.p3` = `p_args`, yani `const Variant **` işaretçi dizisinin taban adresi.
@@ -2559,7 +2559,7 @@ case Variant::STRING: {
 } break;
 ```
 
-Kaynak: https://github.com/godotengine/godot/blob/master/platform/web/javascript_bridge_singleton.cpp
+Kaynak: https://github.com/godotengine/godot/blob/4.5-stable/platform/web/javascript_bridge_singleton.cpp
 
 ### 3. Bu bulgunun 29-byte gönderim açısından anlamı
 
@@ -2611,7 +2611,7 @@ Godot JavaScript tarafındaki `godot_js_wrapper_object_call` uygulaması:
 4. Varsa `freeLock(p_lock, type)` çağırır.
 5. Döngü tamamlandıktan sonra `obj[method](...args)` çağrısını yapar.
 
-Kaynak: https://github.com/godotengine/godot/blob/b05456ca643b6c2cff572a2e25b95a94de5a6b51/platform/web/js/libs/library_godot_javascript_singleton.js
+Kaynak: https://github.com/godotengine/godot/blob/4.5-stable/platform/web/js/libs/library_godot_javascript_singleton.js
 
 Dolayısıyla WebSocket gönderim breakpoint'i `obj[method](...args)` satırında durduğunda, `$l6 + 24` exchange alanı en son dönüştürülen argümanın dönüşüm değerini taşır. Son argüman STRING ise bu değer, `$f6705` STRING kolunun ürettiği UTF-8 CharString veri pointer'ıdır. Ancak JS wrapper, `variant2js` ile JS string kopyasını oluşturduktan hemen sonra `freeLock(p_lock, type)` çağırır; Godot `_free_lock` STRING için CharString nesnesini serbest bırakır. Bu nedenle WebSocket breakpoint'inde exchange içindeki pointer artık serbest bırakılmış geçici belleği gösterebilir; JS string kopyası ise yaşamaya devam eder. Pointer değerinin ve bellekte kalan metnin okunabilmesi, buffer'ın o anda hâlâ sahipli olduğu anlamına gelmez.
 
@@ -2742,52 +2742,45 @@ Bu, Base64 encoder'a doğrudan iki değer verildiğini kanıtlar:
 - `p_arr.ptr()`: Base64'e çevrilen ham byte tamponunun adresi.
 - `p_arr.size()`: ham byte tamponunun uzunluğu.
 
-Kaynak: https://github.com/godotengine/godot/blob/b05456ca643b6c2cff572a2e25b95a94de5a6b51/core/core_bind.cpp
+Kaynak: https://github.com/godotengine/godot/blob/4.5-stable/core/core_bind.cpp
 
 29-byte örneğinde Base64 çözümü 29 byte verdiği için `p_arr.size()` beklenen değeri 29'dur. Bu, Base64 metninin uzunluğu olan 40 ile karıştırılmamalıdır.
 
-### 2. Vector/CowData bellek yerleşimi
+### 2. Godot 4.5-stable Vector/CowData bellek yerleşimi
 
-Godot `Vector<T>`, `VectorWriteProxy<T> write` ve `CowData<T> _cowdata` üyelerini içerir. `CowData<T>` içindeki ilk alan `_ptr`, gerçek eleman tamponunun adresidir. `Vector<T>::ptr()` bu pointer'ı; `Vector<T>::size()` ise CowData başlığındaki size alanını döndürür.
+Godot 4.5-stable `Vector<T>), önce boş `VectorWriteProxy<T> write) üyesini, ardından `CowData<T> _cowdata) üyesini içerir. Boş proxy üyesi bir byte yer kaplar; `CowData) 4-byte hizalandığı için `_cowdata._ptr) WASM32 Vector nesnesinde offset 4'e gelir.
 
-CowData başlığında:
-- refcount alanı offset `REF_COUNT_OFFSET`,
-- capacity alanı `CAPACITY_OFFSET`,
-- size alanı `SIZE_OFFSET`,
-- veri başlangıcı `DATA_OFFSET` konumundadır.
+`CowData<T>) 4.5-stable sürümünde capacity alanı içermez. Başlık düzeni:
+- `SafeNumeric<USize>) refcount: offset 0.
+- `USize) size: offset 8.
+- `T[]) veri: `DATA_OFFSET).
 
-Buna göre `p_arr`, yani `Vector<uint8_t>` nesnesinin adresi elde edildiğinde:
+`USize = uint64_t) olduğundan `SIZE_OFFSET = 8). `DATA_OFFSET), `SIZE_OFFSET + sizeof(USize)) değerinin `alignof(max_align_t))'a hizalanmasıdır. WASM32 hedefinde `alignof(max_align_t) = 16) ise `DATA_OFFSET = 16); bu durumda size alanı data pointer'ından 8 byte öncededir.
 
-```text
-raw_ptr = *(uint32_t *)(p_arr + offsetof(Vector, _cowdata._ptr))
-length  = *(uint64_t *)(raw_ptr - DATA_OFFSET + SIZE_OFFSET)
-```
-
-Bu build'in 32-bit WASM yerleşiminde `VectorWriteProxy` boş üyesi ilk byte'ı kaplar; `CowData` pointer'ı 4-byte hizalamayla Vector nesnesinde offset 4'e gelir. Dolayısıyla pointer okuma adayı:
+`p_arr), yani `Vector<uint8_t>) nesnesinin adresi elde edildiğinde:
 
 ```text
 raw_ptr = *(uint32_t *)(p_arr + 4)
+length  = *(uint64_t *)(raw_ptr - 8)   // DATA_OFFSET=16 ise
 ```
 
-CowData için `USize = uint64_t), `CAPACITY_OFFSET = 8`,  `SIZE_OFFSET = 16) olur. Eğer bu WASM derlemesinde `Memory::MAX_ALIGN = 16` ise `DATA_OFFSET = 32` ve uzunluk alanı `raw_ptr - 16` adresindedir:
+Genel, hizalamadan bağımsız formül:
 
 ```text
-length = *(uint64_t *)(raw_ptr - 16)
+length = *(uint64_t *)(raw_ptr - DATA_OFFSET + SIZE_OFFSET)
 ```
-
-Son iki sayısal offset, hedef WASM derlemesinin `max_align_t` hizalamasıyla doğrulanmalıdır; formülün sembolik hali kaynak koddan kesindir.
 
 ### 3. PackedByteArray Variant üzerinden p_arr adresi
 
-Godot Variant'da `PACKED_BYTE_ARRAY` türü `Variant::PackedArrayRef<uint8_t>` kullanır. `VariantInternal::get_byte_array()`,  Variant'ın `_data.packed_array` pointer'ından PackedArrayRef içindeki `Vector<uint8_t> array` üyesine ulaşır.
+Godot 4.5-stable Variant'da `PACKED_BYTE_ARRAY), `Variant::PackedArrayRef<uint8_t>) kullanır. `VariantInternal::get_byte_array()), Variant'ın `_data.packed_array) pointer'ından PackedArrayRef içindeki `Vector<uint8_t> array) üyesine ulaşır.
 
 WASM32 düzeninde:
-- Variant tür alanı offset 0'dadır.
-- 8-byte hizalı `_data` alanındaki `packed_array` pointer'ı offset 8'dedir.
-- `PackedArrayRefBase`, vtable pointer'ı ve 4-byte `SafeRefCount` nedeniyle 8 byte'tır.
-- `Vector<uint8_t>` üyesi PackedArrayRef içinde offset 8'de başlar.
+- Variant tür alanı offset 0'dadır; 8-byte hizalı `_data) alanındaki `packed_array) pointer'ı offset 8'dedir.
+- `PackedArrayRefBase), vtable pointer'ı ve 4-byte `SafeRefCount) nedeniyle 8 byte'tır.
+- `Vector<uint8_t>) üyesi PackedArrayRef içinde offset 8'de başlar.
+- Vector içindeki `_cowdata._ptr) offset 4'tedir.
 
-Buna göre `V`, `PACKED_BYTE_ARRAY` Variant kaydının adresiyse, `p_arr` nesnesinin adresi:
+Buna göre `V), `PACKED_BYTE_ARRAY) Variant kaydının adresiyse:
 
 ```text
 packed_ref = *(uint32_t *)(V + 8)
@@ -2801,7 +2794,7 @@ Birleştirilmiş ifade:
 raw_ptr = *(uint32_t *)(*(uint32_t *)(V + 8) + 12)
 ```
 
-Uzunluk yine `raw_ptr - DATA_OFFSET + SIZE_OFFSET` başlığından okunur.
+`DATA_OFFSET = 16) doğrulandığında uzunluk `*(uint64_t *)(raw_ptr - 8)) adresinden okunur. WASM32 hedefindeki `max_align_t) hizalaması doğrulanmadan `-8) kısa yolu kesin varsayılmamalı; sembolik formül her durumda geçerlidir.
 
 ### 4. Bu aşamada çözülen ve eksik kalan
 
