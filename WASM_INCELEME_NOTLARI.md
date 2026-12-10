@@ -2207,7 +2207,7 @@ Bu runtime görüntüsünde `methodName: "s"` ve `var0Fields` değerleri de rapo
 
 Özellikle:
 
-- `$f56560` içindeki `$a.Af` parametre eşlemesi daha önce çözülmüştür: `$p3` argüman sayısı, `$p4` Variant işaretçilerinden oluşan argüman dizisinin adresidir.
+- `$f56560` içindeki `$a.Af` parametre eşlemesi daha önce çözülmüştür: `$p3` Variant işaretçilerinden oluşan argüman dizisinin adresidir (`p_args`), `$p4` argüman sayısıdır (`p_argc`).
 - `var0Fields` içindeki `7` ve `40` değerleri, mevcut kanıtla doğrudan `$p3` ve `$p4` olarak sınıflandırılamaz.
 - `candidateAddress` ile çağrı çerçevesindeki ikinci Variant işaretçisi arasında doğrudan pointer/veri akışı eşlemesi henüz gösterilmemiştir.
 - Önceki aşamada kanıtlanan `obj.send(3, "BNmkAAAAAAAA")` çağrısı ayrı, 9 byte'lık bir örnektir; bu çağrının argümanları 29 byte'lık örneğe genellenemez.
@@ -2265,7 +2265,7 @@ Eğer ilgili gönderim çağrısı $f7421'in p0.load == 24 dalından geçtiyse, 
 - $f56560.$p3 ← $f7421.$p2
 - $f56560.$p4 ← $f7421.$p3
 
-Önceki aşamalarda $f56560 için doğrulanan eşleme $p3 = argüman sayısı, $p4 = Variant işaretçileri dizisinin taban adresi (p_args) olduğundan, bu dalda argüman sayısı ve Variant dizisi adresinin $f7421'in $p2/$p3 parametrelerinden taşındığı sonucuna varılır.
+Önceki aşamalarda $f56560 için doğrulanan eşleme $p3 = Variant işaretçileri dizisinin taban adresi (p_args), $p4 = argüman sayısı (p_argc) olduğundan, bu dalda p_args ve p_argc değerlerinin sırasıyla $f7421'in $p2/$p3 parametrelerinden taşındığı sonucuna varılır.
 
 Bu eşleme dal koşuluna bağlıdır. 27. aşamadaki 29 byte örneğinin aynı çağrısında $f7421 için p0.load == 24 koşulunun gerçekten sağlandığı henüz ayrı bir runtime değeriyle kaydedilmemiştir. Bu nedenle bu aktarım, statik dal içindeki kesin parametre eşlemesi; ilgili örnek için ise henüz runtime'da doğrulanmamış koşullu bağlantıdır.
 
