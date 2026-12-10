@@ -673,7 +673,7 @@ WebSocket.send
 
 - Önceden kaydedilmiş DevTools değerleri, bu argüman düzeniyle örtüşüyor: nesne ID `5`, metot `"send"`, argüman sayısı `2`, argüman dizisi adresi `11303528`, callback ID `458`, exchange adresi `11303224`, lock adresi `11303216` ve serbest bırakma callback ID `459`.
 - `$f56560`, daha önce kaydedilen gerçek çalışma zamanı çağrı zincirinde `_godot_js_wrapper_object_call` üzerinden `WebSocket.send()` metoduna ulaşan WASM köprüsüdür.
-- `p3` argüman sayısını, `p4` ise JavaScript çağrısına sunulan argüman dizisinin adresini taşır. Bu nedenle `11303528` doğrudan gönderim byte tamponu olarak sınıflandırılmamalıdır.
+- `p3` JavaScript çağrısına sunulan argüman dizisinin adresini (`p_args`), `p4` ise argüman sayısını (`p_argc`) taşır. Bu nedenle `11303528` doğrudan gönderim byte tamponu olarak sınıflandırılmamalıdır.
 - `458` ve `459`, gönderilen oyun verisinin kendisi değildir; sırasıyla dönüştürme ve lock serbest bırakma callback kimlikleri olarak aktarılır.
 - `$f576`, metot adının hazırlanmasıyla ilişkili Unicode kod noktası → UTF-8 bayt dönüşümünü yapar. Bu işlem, oyun paketinin şifrelendiğine dair kanıt değildir.
 - `$f43550` gövdesinde `call $f2316` doğrudan bulunduğundan, bu iki fonksiyon arasındaki bağlantı yalnızca çalışma zamanı stack'ine dayanmamaktadır; WAT çağrı talimatıyla da doğrulanmıştır.
@@ -2290,7 +2290,7 @@ Bu eşleme dal koşuluna bağlıdır. 27. aşamadaki 29 byte örneğinin aynı �
 
 **Henüz kanıtlanmayan:**
 - 29 byte'lık örnekte $f7421'in kesin olarak p0.load == 24 dalına girdiği.
-- $f7421.p3 / $f56560.p4 ile 0x14EEA60 adresindeki Base64 metni arasında doğrudan pointer bağı.
+- $f7421.p2 / $f56560.p3 (`p_args`) içindeki ilgili Variant ile 0x14EEA60 adresindeki Base64 metni arasında doğrudan pointer bağı.
 - p_args[1] Variant işaretçisinin ve onun STRING payload alanının gerçek çalışma zamanı adresi.
 - Base64 metnini oluşturan önceki WASM yazma/dönüşüm işlemi ve ham oyun byte'larının kaynak adresi/uzunluğu.
 - $f9026 içindeki dolaylı çağrının statik tablo girdisi ve $f43550 hedef eşlemesi.
@@ -2363,7 +2363,7 @@ Eğer `$f7421` çağrısı `[$p0] == 24` dalından geçerse, önceki aşamada ç
 - `$f56560.p3 ← $f7421.p2 ← $f2316.l12`
 - `$f56560.p4 ← $f7421.p3 ← $f2316` içinde kayıt/tablo erişiminden yeniden atanmış yerel `$p3`
 
-Önceden doğrulanan `$f56560` eşlemesinde `p3` argüman sayısı, `p4` ise Variant işaretçileri dizisi taban adresidir. Bu nedenle `$f2316.l12`, wrapper argüman sayısına; yeniden atanmış yerel `$p3` ise `p_args` taban adresine giden statik adaylardır. Bağlantı, `$f7421`'in 24 dalının seçilmesi koşuluna bağlıdır; 29-byte örnekte bu dalın runtime'da seçildiği henüz ayrıca doğrulanmamıştır.
+Önceden doğrulanan `$f56560` eşlemesinde `p3` argüman sayısı, `p4` ise Variant işaretçileri dizisi taban adresidir. Bu nedenle `$f2316.l12`, `p_args` taban adresine; yeniden atanmış yerel `$p3` ise wrapper argüman sayısına (`p_argc`) giden statik adaylardır. Bağlantı, `$f7421`'in 24 dalının seçilmesi koşuluna bağlıdır; 29-byte örnekte bu dalın runtime'da seçildiği henüz ayrıca doğrulanmamıştır.
 
 ### 5. Kanıt sınırları ve düzeltme
 
@@ -2380,3 +2380,123 @@ Eğer `$f7421` çağrısı `[$p0] == 24` dalından geçerse, önceki aşamada ç
 - `$l12`'nin gerçek örnekteki sayısal değeri ve dizideki elemanların Variant türleri.
 
 **Düzeltme notu:** 28. aşamadaki `$f56560.p4 ← $f7421.p3) aktarım eşlemesi doğrudur; ancak bunu `$f2316`'nın giriş parametresi `$p3`'ü olarak okumak doğru değildir. Burada aktarılan değer, `$f2316) gövdesinde yeniden atanmış yerel `$p3`'tür.
+
+
+
+## Otuzuncu aşama — p_args / p_argc sırasının düzeltilmesi ve Variant işaretçilerinin kaynağı
+
+- İnceleme tarihi: 2026-12-10.
+- Kaynaklar: `index_wat_part_001.wat` içindeki `$f2316) çağrı noktası; `ko_trace_functions.txt) içindeki tam `$f2316) gövdesi; `ko_functions.txt) içindeki `$f7421) ve `$f56560) gövdeleri; Godot JavaScriptBridge C++ çağrı sözleşmesi.
+- Bu aşama, önceki aşamalardaki `$f56560.p3/p4) anlamlarını düzeltir. Önceki metinde bu iki parametre ters adlandırılmıştı.
+
+### 1. Kesin C++ parametre sırası
+
+Godot JavaScriptBridge tarafındaki bildirim ve `JavaScriptObjectImpl::callp()` çağrısı şu sırayı verir:
+
+```cpp
+godot_js_wrapper_object_call(
+    int p_id,
+    const char *p_method,
+    void **p_args,
+    int p_argc,
+    GodotJSWrapperVariant2JSCallback p_variant2js_callback,
+    godot_js_wrapper_ex *p_cb_rval,
+    void **p_lock,
+    GodotJSWrapperFreeLockCallback p_lock_callback
+);
+```
+
+Kaynak: https://github.com/godotengine/godot/blob/master/platform/web/javascript_bridge_singleton.cpp
+
+Dolayısıyla `$f56560) içindeki `call $a.Af` parametrelerinde:
+- `$f56560.p3` = `p_args), yani `const Variant **` işaretçi dizisinin taban adresi.
+- `$f56560.p4` = `p_argc), yani argüman sayısı.
+
+Bu, önceki rapordaki “p3=argüman sayısı, p4=p_args” açıklamasını geçersiz kılar. Önceki bölümlerdeki bu açıklama bu aşama ile düzeltilmiştir.
+
+### 2. f7421 üzerinden gerçek parametre aktarımı
+
+`$f7421)'in `[$p0] == 24) dalındaki `call_indirect` çağrısı, altı parametreyi sırasıyla şu şekilde hedef fonksiyona verir:
+
+1. `$l6)
+2. `$f7421.p0)
+3. `$f7421.p1)
+4. `$f7421.p2)
+5. `$f7421.p3)
+6. `$f7421.p5)
+
+Çalışma zamanı stack'inde bu dolaylı hedefin `$f56560) olduğu görülmüştür. Böylece bu dalda:
+- `$f56560.p3 leftarrow $f7421.p2)
+- `$f56560.p4 leftarrow $f7421.p3)
+
+C++ imzasıyla birlikte okunduğunda `$f7421.p2) = `p_args), `$f7421.p3) = `p_argc) olur.
+
+### 3. f2316 çağrı noktasından p_args kaynağı
+
+`$f2316)'nın ilgili `call $f7421) noktasında, çağrı argümanlarının altı parametreli imzaya göre sırası şöyledir:
+
+- `$f7421.p0 leftarrow $f2316) yerel `$p4)
+- `$f7421.p1 leftarrow $f2316) yerel `$p5)
+- `$f7421.p2 leftarrow $f2316.l12)
+- `$f7421.p3 leftarrow $f2316) yerel `$p3)
+- `$f7421.p4 leftarrow $l7 + 472)
+- `$f7421.p5 leftarrow $l7 + 460)
+
+Burada `$l8) üzerinden önceden stack'te bulunan değer, altı argümanlı çağrının parametresi değildir; çağrıdan sonra kullanılmak üzere stack'te kalır. Bu nedenle argüman eşlemesi, çağrıdan hemen önceki altı değer üzerinden yapılmalıdır.
+
+### 4. l12'nin Variant işaretçi dizisi olarak oluşturulması
+
+`$f2316) gövdesinde `$l12), daha önce şu şekilde hazırlanır:
+
+```wat
+local.get $l17
+local.get $l9
+i32.const 24
+i32.mul
+i32.add
+i32.const 0
+local.get $p1
+i32.load offset=156
+select
+local.set $l12
+```
+
+Bu, koşula bağlı olarak `$l17 + $l9 * 24) adresini `$l12)'ye koyar; koşul sağlanmazsa sıfır seçilir. Sonraki argüman kurma döngüsünde her eleman için:
+
+```wat
+local.get $l12
+local.get $l8
+i32.const 2
+i32.shl
+i32.add
+local.get $l18
+local.get $l13
+i32.const 16777215
+i32.and
+i32.const 24
+i32.mul
+i32.add
+i32.store
+```
+
+yapılır. Bu yazma, `$l12 + i * 4) adresine bir işaretçi yerleştirir. İşaretçinin hedefi, seçilmiş Variant havuzunun taban adresi `$l18) üzerine 24-byte Variant kayıt adımıyla hesaplanır.
+
+Bunun sonucu:
+- `$l12), tek başına bir oyun byte tamponu değildir.
+- `$l12), her elemanı bir Variant kaydını gösteren 32-bit işaretçilerden oluşan `p_args) dizisidir.
+- İkinci argümanın işaretçisi, bu dizinin `+4) byte konumundaki girdidir: `*(uint32_t *)($l12 + 4)).
+- Her Variant kaydının tür alanı, ilgili Variant işaretçisinin gösterdiği kaydın başlangıcındadır. Gerçek 29-byte gönderimde ikinci Variant'ın türü ve payload adresi henüz runtime değeriyle eşleştirilmemiştir.
+
+### 5. p_argc kaynağı ve sınır
+
+`$f2316) çağrı noktasında yerel `$p3), bir kayıt alanından `offset=4) okunarak hazırlanır ve `$f7421.p3)'e verilir. 24 dalı ve `$f56560) hedefi seçildiğinde bu değer `$f56560.p4), yani C++ sözleşmesine göre `p_argc) konumuna ulaşır.
+
+Bu aşamada `p_args) dizisinin kaynak adresi ve her elemanın Variant havuzundaki adres hesabı statik olarak çözülmüştür. Fakat bu gönderimde `p_argc)'nin sayısal değeri, `p_args[1])'in gerçek pointer değeri ve ikinci Variant'ın tür/payload alanı henüz kaydedilmemiştir.
+
+### 6. Sonuç ve önceki aşamalar için düzeltme
+
+**Yeni kesin sonuç:** 24 dalı üzerinden `$f56560)'a gidildiğinde `$f2316.l12) → `$f7421.p2) → `$f56560.p3) zinciri gerçek `p_args) dizisini taşır. Yerel `$f2316.p3) → `$f7421.p3) → `$f56560.p4) zinciri ise `p_argc)'yi taşır.
+
+**Düzeltme:** 28. ve 29. aşamalarda `$f56560.p3) ile `$f56560.p4)'ün anlamları ters yazılmıştı. Bu bölümdeki C++ çağrı imzası ve WAT parametre aktarımı esas alınmalıdır. Eski bölümlerdeki ters açıklamalar tarihsel kayıt olarak kalır; teknik sonuç olarak kullanılmamalıdır.
+
+**Bir sonraki gerçek hedef:** `p_args[1]) işaretçisinin gösterdiği 24-byte Variant kaydının türünü ve STRING ise payload'ının `0x14EE6A60) adresindeki Base64 metniyle bağlantısını çözmek. Base64 metnini veya 29-byte WebSocket örneğini yeniden yakalamak gerekmiyor.
