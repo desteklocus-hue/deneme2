@@ -2079,3 +2079,48 @@ nesnesinin tanı verisini konsola yazacak şekilde güncellendi.
 şemasının canlı karşılığı ve bu ID ile gönderilecek verinin doğru formatı. Bu yüzden
 `rtenv.ko.socket.send(id, base64)` henüz çağrılmadı. Registry ID'si ve byte
 formatı doğrulanmadan otomatik gönderim eklenmedi.
+
+## Yirmi beşinci aşama — Kaydedilmiş DATA paketlerinde offset artışının çapraz doğrulaması
+
+- İnceleme tarihi: 2026-12-10.
+- Kaynak: Depodaki `çıktı.txt` dosyasında bulunan üç ardışık gerçek `[KO SEND]` kaydı.
+- Bu aşama yeni trafik üretmez; kayıtlı WebSocket gönderimlerini byte düzeyinde yeniden hesaplar.
+
+### 1. Üç ardışık DATA kaydı
+
+| Kayıt | WebSocket toplam uzunluğu | DATA offset (LE) | İç uzunluk alanı | İç çerçeve toplamı |
+|---|---:|---:|---:|---:|
+| 1 | 28 | `0x011437` | `0x000D` = 13 | 19 |
+| 2 | 28 | `0x01144A` | `0x000D` = 13 | 19 |
+| 3 | 28 | `0x01145D` | `0x000D` = 13 | 19 |
+
+Her kaydın yapısı:
+- 1 byte DATA tipi: `03`
+- 8 byte little-endian offset
+- İç çerçeve: `AA 55` + 2 byte little-endian uzunluk + 13 byte payload + `55 AA`
+- İç çerçeve toplamı: 2 + 2 + 13 + 2 = 19 byte
+- WebSocket'e verilen toplam: 1 + 8 + 19 = 28 byte
+
+### 2. Offset hesabı
+
+Kaydedilmiş değerler doğrudan şu eşitliği veriyor:
+
+```text
+0x011437 + 0x13 = 0x01144A
+0x01144A + 0x13 = 0x01145D
+```
+
+Burada `0x13` = 19 byte, yani tam olarak iç `AA55 ... 55AA` çerçevesinin toplam uzunluğudur. Dış `03 + 8-byte offset` başlığı (9 byte) offset artışına dahil değildir.
+
+### 3. Güncellenmiş kesinlik sınırı
+
+- **Kesin, kayıtla doğrulandı:** DATA offset alanı bu örneklerde 8 byte little-endian biçimindedir.
+- **Kesin, üç ardışık örnekle doğrulandı:** Sonraki DATA offset'i, önceki offset'e iç çerçevenin toplam uzunluğu eklenerek ilerliyor.
+- **Kesin:** `0x000D` uzunluk alanı payload uzunluğunu ifade ediyor; iç çerçevenin toplamı payload + 6 byte.
+- **Henüz doğrudan eşleştirilmedi:** Bu wire offset'in Godot içindeki belirli `_up_total` alanıyla birebir aynı bellek değişkeni olduğu. Paket örüntüsü sayaç davranışını kanıtlar; bellek alanı eşlemesi ayrı bir kaynak/runtime kanıtıdır.
+- **Henüz çözülmedi:** Doğrudan `rtenv.ko.socket.send` çağrısı yapıldığında istemcinin kendi kuyruğu ve sayaçları da ilerletilecek mi? Mevcut adaptör kodu bunu yapmıyor; yalnızca Base64'ü byte dizisine çevirip WebSocket'e verir.
+- **Uygulama kararı:** Sabit/eski offset kullanılarak otomatik DATA üretimi yapılmayacak. Gerçek oturumun anlık offset'i ve istemcinin gönderim kuyruğu senkronize edilmeden yalnızca doğru frame biçimini üretmek yeterli değildir.
+
+### 4. Önceki notlarla ilişki
+
+Bu aşama, önceki 111.txt özetindeki `0x831C → 0x832F → 0x8342 → 0x8355` örneklerinde görülen +19 davranışını bağımsız bir kaydedilmiş örnekle daha doğrular. Önceki 62 kayıt sayısını veya ACK alanlarının semantiğini yeniden doğruladığı iddia edilmemektedir.
