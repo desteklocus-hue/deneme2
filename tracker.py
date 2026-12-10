@@ -2594,7 +2594,7 @@ class MainWindow(QMainWindow):
         self.packet_table.insertRow(row)
 
         for column, value in enumerate(values):
-            cell = QTableWidgetItem(value)
+            cell = QTableWidgetItem(str(value))
             if column == 1:
                 color = (
                     QColor("#68b98a")
