@@ -2613,7 +2613,7 @@ Godot JavaScript tarafındaki `godot_js_wrapper_object_call` uygulaması:
 
 Kaynak: https://github.com/godotengine/godot/blob/b05456ca643b6c2cff572a2e25b95a94de5a6b51/platform/web/js/libs/library_godot_javascript_singleton.js
 
-Dolayısıyla WebSocket gönderim breakpoint'i `obj[method](...args)` satırında durduğunda, `$l6 + 24` exchange alanı en son dönüştürülen argümanın dönüşüm değerini taşır. Son argüman STRING ise bu değer, `$f6705` STRING kolunun ürettiği UTF-8 CharString veri pointer'ıdır.
+Dolayısıyla WebSocket gönderim breakpoint'i `obj[method](...args)` satırında durduğunda, `$l6 + 24` exchange alanı en son dönüştürülen argümanın dönüşüm değerini taşır. Son argüman STRING ise bu değer, `$f6705` STRING kolunun ürettiği UTF-8 CharString veri pointer'ıdır. Ancak JS wrapper, `variant2js` ile JS string kopyasını oluşturduktan hemen sonra `freeLock(p_lock, type)` çağırır; Godot `_free_lock` STRING için CharString nesnesini serbest bırakır. Bu nedenle WebSocket breakpoint'inde exchange içindeki pointer artık serbest bırakılmış geçici belleği gösterebilir; JS string kopyası ise yaşamaya devam eder. Pointer değerinin ve bellekte kalan metnin okunabilmesi, buffer'ın o anda hâlâ sahipli olduğu anlamına gelmez.
 
 ### 3. Önceden kaydedilmiş pointer eşleşmesi
 
