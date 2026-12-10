@@ -2047,3 +2047,35 @@ Gerekçe:
 - Tampermonkey v6.5 kaynak metni JavaScript derleyici kontrolünden geçirildi; sözdizimi başarılıdır.
 - Güncelleme, mevcut HTTP komut kuyruğunu ve WebSocket gözlem kayıtlarını korur.
 - Canlı tarayıcıda runtime tanısının gerçek çıktısı henüz bu kod güncellemesi sonrasında alınmadı; Engine/socket sonucu çalışma zamanı testiyle doğrulanmalıdır.
+
+
+## Yirmi dördüncü aşama — Godot socket adapter kayıt kimliklerinin salt-okunur tespiti
+
+2026-12-10 tarihinde `tamperbetik` 6.6'ya yükseltildi. Önceki runtime probe yalnızca
+`rtenv.ko.socket.send` fonksiyonunun varlığını gösteriyordu; gerçek adapter socket
+kimliklerini göstermiyordu.
+
+Yeni probe şu alanları yalnızca own-property data descriptor'larından okur:
+
+- `rtenv.ko.socket` nesnesinin kendi alan adları ve alan türleri,
+- `rtenv.ko.socket.sockets` kayıt nesnesinin varlığı ve anahtarları,
+- her kayıt için gerçek registry anahtarı (adapter socket ID),
+- kayıt nesnesinin alan adları,
+- `entry.ws` varlığı, URL ve descriptor olarak okunabiliyorsa readyState.
+
+Getter'lar çalıştırılmaz; `socket.send` veya `WebSocket.send` çağrılmaz; hiçbir oyun
+paketi gönderilmez. Bu nedenle bu aşama yalnızca gerçek adapter ID'sini ve kayıt
+şemasını gözlemlemek içindir.
+
+`tracker.py`, runtime probe geldiğinde adapter socket ID listesini ve her kayıt
+nesnesinin tanı verisini konsola yazacak şekilde güncellendi.
+
+**Commitler**
+- `tamperbetik` v6.6 runtime registry probe: `c0c1ffad6cd4f10df1e2c26e8a713e8d81b8b326`
+- `tamperbetik` sürüm numarası 6.6: `e882e3fa7035ef405b4fddaaee831a5c3c9f9bb0`
+- `tracker.py` adapter ID tanı logu: `9d4f00498939acf4699b0fb1a496e0eb11930840`
+
+**Henüz doğrulanmayanlar:** Probe'un gerçek tarayıcıdan döndürdüğü socket ID, kayıt
+şemasının canlı karşılığı ve bu ID ile gönderilecek verinin doğru formatı. Bu yüzden
+`rtenv.ko.socket.send(id, base64)` henüz çağrılmadı. Registry ID'si ve byte
+formatı doğrulanmadan otomatik gönderim eklenmedi.
