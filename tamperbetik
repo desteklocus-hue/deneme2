@@ -180,12 +180,61 @@
         return undefined;
     }
 
+    function describeOwnDataKeys(object, limit) {
+        if (!object || (typeof object !== "object" && typeof object !== "function")) {
+            return [];
+        }
+        try {
+            return Reflect.ownKeys(Object.getOwnPropertyDescriptors(object))
+                .filter(function (key) { return typeof key === "string"; })
+                .slice(0, limit || 80)
+                .map(function (key) {
+                    const descriptor = Object.getOwnPropertyDescriptor(object, key);
+                    return {
+                        key: key,
+                        kind: descriptor && Object.prototype.hasOwnProperty.call(descriptor, "value")
+                            ? typeof descriptor.value
+                            : "accessor"
+                    };
+                });
+        } catch (error) {
+            return [{ key: "[enumeration-error]", kind: String(error) }];
+        }
+    }
+
     function getRuntimeSnapshot() {
         const engine = readDataProperty(page, "__KO_ENGINE_INSTANCE__");
         const rtenv = readDataProperty(engine, "rtenv");
         const ko = readDataProperty(rtenv, "ko");
         const socket = readDataProperty(ko, "socket");
         const send = readDataProperty(socket, "send");
+
+        // Adapter'ın gerçek socket ID'lerini yalnızca data descriptor'lardan oku.
+        // Getter çalıştırılmaz; WebSocket.send çağrılmaz.
+        const socketRegistry = readDataProperty(socket, "sockets");
+        const socketEntries = [];
+        if (socketRegistry && typeof socketRegistry === "object") {
+            let registryKeys = [];
+            try {
+                registryKeys = Reflect.ownKeys(Object.getOwnPropertyDescriptors(socketRegistry))
+                    .filter(function (key) { return typeof key === "string"; });
+            } catch (error) {
+                registryKeys = [];
+            }
+            registryKeys.slice(0, 40).forEach(function (id) {
+                const entry = readDataProperty(socketRegistry, id);
+                const ws = readDataProperty(entry, "ws");
+                socketEntries.push({
+                    id: id,
+                    entryPresent: !!entry,
+                    entryKeys: describeOwnDataKeys(entry, 30),
+                    wsPresent: !!ws,
+                    wsUrl: readDataProperty(ws, "url") || null,
+                    wsReadyStateDataProperty: readDataProperty(ws, "readyState") ?? null
+                });
+            });
+        }
+
         return {
             enginePresent: !!engine,
             rtenvPresent: !!rtenv,
@@ -194,7 +243,11 @@
             socketSendPresent: typeof send === "function",
             socketSendArity: typeof send === "function" ? send.length : null,
             socketAdapter: "rtenv.ko.socket.send",
-            probeMode: "data descriptors only; no game methods invoked",
+            socketOwnKeys: describeOwnDataKeys(socket, 80),
+            socketRegistryPresent: !!socketRegistry,
+            socketRegistryKeys: describeOwnDataKeys(socketRegistry, 80),
+            socketEntries: socketEntries,
+            probeMode: "data descriptors only; no getters or game methods invoked",
             timestamp: Date.now()
         };
     }
