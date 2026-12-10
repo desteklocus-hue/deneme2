@@ -2010,3 +2010,40 @@ Gerekçe:
 - Henüz kanıtlanmadı: `sf` üzerinden geçerli bir PackedByteArray oluşturulduktan sonra bunun bir `Writer` nesnesine yerleştirilip `Net.send(writer)` yoluna teslim edilmesi.
 - Henüz kanıtlanmadı: Tarayıcı JavaScript'inden canlı Godot `Net` nesnesine erişip üst seviye gönderim metodunu çağıran bir API.
 - Bu aşama, daha önce raporlanan gerçek WebSocket gönderim zincirini veya `Net.send(writer)` hedefini değiştirmez; yalnızca buffer transfer katmanını açıklığa kavuşturur.
+
+
+## Yirmi üçüncü aşama — Tracker köprüsünün araştırma notlarına göre düzeltilmesi
+
+- İnceleme tarihi: 2026-12-10.
+- Güncellenen dosyalar: `tamperbetik` ve `tracker.py`.
+- Bu güncelleme, önceki aşamalarda doğrulanmış çalışma zamanı sınırlarını esas alır. Ham WebSocket gönderimi veya Godot oturum/ACK durumunu elle ilerletme eklenmemiştir.
+
+### 1. Tampermonkey v6.5
+
+- `tamperbetik` sürümü 6.4'ten 6.5'e yükseltildi.
+- Canlı Engine yakalama bulgusuyla uyumlu doğru global ad `window.__KO_ENGINE_INSTANCE__` kullanılarak salt-okunur runtime tanısı eklendi.
+- Tanı, yalnızca own/prototype data descriptor alanlarını okur; getter çalıştırmaz ve oyun metodu çağırmaz. Şu alanların varlığını raporlar: Engine, `rtenv`, `rtenv.ko`, `rtenv.ko.socket`, `rtenv.ko.socket.send`.
+- Engine henüz hazır değilse bir dakikaya kadar saniyede bir yeniden kontrol edilir. Tanı `runtime_probe` mesajı olarak mevcut HTTP köprüsüne iletilir.
+- Konsol ve durum API'si için `koTrackerRuntimeProbe()` / `koTracker.runtime()` eklendi.
+- Önceki dosyada bulunan ancak etkin bir çağrı yolunda kullanılmayan deneysel dış transport ofseti, gövde sayacı kaydırma, anahtar/CRC/şifreleme ve `shiftGameFrame` kodu kaldırıldı. Bu kodlar gerçek Godot gönderim kuyruğuyla ilişkilendirilmemişti ve doğrudan paket gönderim API'si oluşturmuyordu.
+- Yanıltıcı yorum, `ko-hub` olayı bulunmadığında doğrudan WebSocket gönderimi yapıldığı izlenimini vermeyecek şekilde düzeltildi.
+
+### 2. Python Tracker
+
+- `handle_bridge_message()`, `runtime_probe` mesajını alıp Engine ve `socket.send` varlığını kaydeder ve konsola yazar.
+- Köprü durum satırında oyun WebSocket bağlantısının yanında Engine/socket adaptörü tanısı gösterilir.
+- Otomatik loot eylemi için Python tarafındaki ifade “komut gönderildi” yerine “komut kuyruğa alındı” olarak düzeltildi. Böylece kuyruğa ekleme, tarayıcıya teslim ve oyun sunucusu onayı birbirinden ayrılır.
+- Başarılı `loot_action` sonucu “istemci eylem API'sine aktarıldı” olarak etiketlenir; userscript'in döndürdüğü sonuç sunucu kabulü olarak gösterilmez.
+
+### 3. Korunan teknik sınır
+
+- `rtenv.ko.socket.send(id, base64)` hâlâ alt WebSocket adaptörüdür; doğrudan çağrı Godot `Net.send(writer)` / `_conn.send_payload(writer.data)` yolunu veya `_up_total` / ACK sayaçlarını güncellediği anlamına gelmez.
+- `sf` hâlâ JS buffer → Godot PackedByteArray aktarım import'udur; Writer veya Net.send API'si değildir.
+- Bu nedenle `send_raw_bytes`, ham DATA/ACK üretimi veya sayaç taklidi eklenmedi. Mevcut doğrulanmış `loot_action` → `koLootAction` istemci eylem yolu korunmuştur.
+- Henüz kanıtlanmayan tek kritik bağlantı, Tracker komutunun gerçek Godot `Net.send(writer)` / `_conn.send_payload(writer.data)` çağrısına istemci içinden nasıl aktarılacağıdır. Bu API bulunmadan ham paket gönderimi “tamamlandı” sayılmayacaktır.
+
+### 4. Doğrulama durumu
+
+- Tampermonkey v6.5 kaynak metni JavaScript derleyici kontrolünden geçirildi; sözdizimi başarılıdır.
+- Güncelleme, mevcut HTTP komut kuyruğunu ve WebSocket gözlem kayıtlarını korur.
+- Canlı tarayıcıda runtime tanısının gerçek çıktısı henüz bu kod güncellemesi sonrasında alınmadı; Engine/socket sonucu çalışma zamanı testiyle doğrulanmalıdır.
