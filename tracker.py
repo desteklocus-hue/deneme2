@@ -2328,7 +2328,8 @@ class MainWindow(QMainWindow):
         self.websocket_send_record_count = 0
         self.game_socket_connected = False
         self.game_socket_url = None
-        # Bilerek socket_send komut kuyruğu veya Python paket gönderim durumu yok.
+        self.runtime_probe_snapshot = None
+        # Ham transport gönderimi yok; runtime_probe yalnızca salt-okunur tanıdır.
         self.tracker_server.message_received.connect(self.handle_bridge_message)
         self.tracker_server.command_result_received.connect(
             self.handle_bridge_command_result
@@ -3079,6 +3080,18 @@ class MainWindow(QMainWindow):
 
         message_type = str(message.get("type", "unknown"))
 
+        if message_type == "runtime_probe":
+            snapshot = message.get("runtime", {})
+            self.runtime_probe_snapshot = (
+                snapshot if isinstance(snapshot, dict) else {}
+            )
+            print(
+                "[GODOT RUNTIME] "
+                f"Engine={self.runtime_probe_snapshot.get('enginePresent')} | "
+                f"rtenv.ko.socket.send="
+                f"{self.runtime_probe_snapshot.get('socketSendPresent')}"
+            )
+
         if message_type in ("websocket_send_batch", "websocket_receive_batch"):
             records = message.get("records", [])
             if not isinstance(records, list):
@@ -3176,12 +3189,26 @@ class MainWindow(QMainWindow):
                 self.game_socket_url = None
 
         if hasattr(self, "bridge_status"):
+            runtime_suffix = ""
+            if isinstance(self.runtime_probe_snapshot, dict):
+                runtime_suffix = (
+                    " | Engine: "
+                    + ("OK" if self.runtime_probe_snapshot.get("enginePresent") else "YOK")
+                    + " | socket.send: "
+                    + ("OK" if self.runtime_probe_snapshot.get("socketSendPresent") else "YOK")
+                )
+
             if self.game_socket_connected:
                 self.bridge_status.setText(
                     "OYUN SUNUCUSU: BAGLI | 15001 | "
                     + str(self.game_socket_url)
                     + " | Aktif baglanti: "
                     + str(len(self.game_socket_connections))
+                    + runtime_suffix
+                )
+            elif message_type == "runtime_probe":
+                self.bridge_status.setText(
+                    "GODOT RUNTIME TANISI" + runtime_suffix
                 )
             elif is_game_socket and message_type == "websocket_created":
                 self.bridge_status.setText(
@@ -3221,7 +3248,10 @@ class MainWindow(QMainWindow):
         )
 
         if hasattr(self, "bridge_status"):
-            state = "KÖPRÜ KOMUTU TAMAMLANDI" if success else "KÖPRÜ KOMUTU HATASI"
+            if command_type == "loot_action" and success:
+                state = "İSTEMCİ EYLEM API'SİNE AKTARILDI"
+            else:
+                state = "KÖPRÜ KOMUTU TAMAMLANDI" if success else "KÖPRÜ KOMUTU HATASI"
             self.bridge_status.setText(f"{state} | {command_type}: {detail}")
 
     def set_auto_loot_enabled(self, enabled):
@@ -3283,7 +3313,7 @@ class MainWindow(QMainWindow):
         )
         if hasattr(self, "auto_loot_status"):
             self.auto_loot_status.setText(
-                f"İstemciye komut gönderildi: {payload['action']} | "
+                f"Komut kuyruğa alındı: {payload['action']} | "
                 f"Sandık: {payload['bundle_id']}"
             )
 
