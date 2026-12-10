@@ -2959,28 +2959,28 @@ WAT tek başına bu runtime adreslerini veya tür değerlerini vermez. Dolayıs�
 - İnceleme tarihi: 2026-12-10.
 - Kaynaklar:
   - `index_wat_part_019.wat`, `$f56560`: satır 540597.
-  - `index_wat_part_003.wat`, `$f6705): satır 608347.
-  - `index_wat_part_001.wat`, `$f442): başlangıç satırı 17378; STRING kolundaki `call $f360): satır 17496.
-  - `index_wat_part_001.wat`, `$f576): başlangıç satırı 57435.
+  - `index_wat_part_003.wat`, `$f6705`: satır 608347.
+  - `index_wat_part_001.wat`, `$f442`: başlangıç satırı 17378; STRING kolundaki `call $f360): satır 17496.
+  - `index_wat_part_001.wat`, `$f576`: başlangıç satırı 57435.
   - `index_wat_part_021.wat`, `$e0` element tablosu: başlangıç satırı 735609.
 
 ### 1. İkinci Variant'ın seçilmesi
 
 35. ve 36. aşamalardaki parametre eşlemesi esas alınır:
-- `$f56560.p3` = `p_args), Variant işaretçileri dizisinin adresi.
-- `$f56560.p4` = `p_argc), argüman sayısı.
+- `$f56560.p3` = `p_args`, Variant işaretçileri dizisinin adresi.
+- `$f56560.p4` = `p_argc`, argüman sayısı.
 
-`$f6705), `p_args[p_pos]` işaretçisini şu işlemlerle seçer: `p_args + (p_pos << 2)`, ardından 32-bit pointer yükler. Dolayısıyla ikinci argüman için, callback'in gerçekten `p_pos=1` turunda olduğu doğrulanırsa:
+`$f6705`, `p_args[p_pos]` işaretçisini `p_args + (p_pos << 2)` adresinden 32-bit pointer yükleyerek seçer. Dolayısıyla ikinci argüman için, callback'in gerçekten `p_pos=1` turunda olduğu doğrulanırsa:
 
 ```text
 V2 = *(uint32_t *)(p_args + 4)
 ```
 
-Bu formül statik olarak kesindir. Ancak hedef 29-byte çağrısında `p_argc=2) ve `p_pos=1) değerleri aynı runtime frame'inde henüz sayısal olarak kaydedilmedi; bunlar ayrıca doğrulanmalıdır.
+Bu formül statik olarak kesindir. Ancak hedef 29-byte çağrısında `p_argc=2` ve `p_pos=1` değerleri aynı runtime frame'inde henüz sayısal olarak kaydedilmedi; bunlar ayrıca doğrulanmalıdır.
 
 ### 2. STRING Variant'ın kaynak payload alanı
 
-`$f6705)'in tür kodu 4 kolu, seçilmiş Variant'ı `$f442)'ye String dönüşümü için aktarır. `$f442)'nin tür 4 kolunda Variant adresine 8 eklenir ve bu alan `$f360) ile geçici String nesnesine kopyalanır:
+`$f6705`'in tür kodu 4 kolu, seçilmiş Variant'ı `$f442`'ye String dönüşümü için aktarır. `$f442`'nin tür 4 kolunda Variant adresine 8 eklenir ve bu alan `$f360` ile geçici String nesnesine kopyalanır:
 
 ```wat
 local.get $p0
@@ -2992,7 +2992,7 @@ call $f360
 
 Bu talimatlar, String nesnesinin Variant kaydında offset 8'de başladığını gösterir.
 
-Ardından `$f576), geçici String nesnesinin ilk 32-bit alanını yükleyerek String karakter verisinin pointer'ını alır. Bu pointer'ın 8 byte öncesindeki 64-bit metadata'yı okur; alt 32 bit uzunluk olarak kullanılır. Karakterler 4 byte aralıkla okunduğu için kaynak Godot String verisi UTF-32 codepoint dizisidir.
+Ardından `$f576`, geçici String nesnesinin ilk 32-bit alanını yükleyerek String karakter verisinin pointer'ını alır. Bu pointer'ın 8 byte öncesindeki 64-bit metadata'yı okur; alt 32 bit uzunluk olarak kullanılır. Karakterler 4 byte aralıkla okunduğu için kaynak Godot String verisi UTF-32 codepoint dizisidir.
 
 İkinci Variant STRING ise kaynak bellek alanı şu şekilde hesaplanır:
 
@@ -3003,40 +3003,40 @@ source_data_ptr   = *(uint32_t *)source_string_obj
 source_char_count = low32(*(uint64_t *)(source_data_ptr - 8))
 ```
 
-Burada `source_data_ptr), Variant'ın içindeki Godot String'in karakter verisi pointer'ıdır; `source_char_count) ise UTF-32 codepoint sayısıdır. Bunlar statik yerleşimden çıkarılan formüllerdir; sayısal runtime değerleri henüz elde edilmemiştir.
+Burada `source_data_ptr`, Variant'ın içindeki Godot String'in karakter verisi pointer'ıdır; `source_char_count` ise UTF-32 codepoint sayısıdır. Bunlar statik yerleşimden çıkarılan formüllerdir; sayısal runtime değerleri henüz elde edilmemiştir.
 
 ### 3. 0x14EE6A60 neden kaynak Variant pointer'ı değildir?
 
-`$f6705)'in STRING kolu kaynak String'i `$f442) ile alır, sonra `$f576) üzerinden UTF-8 CharString üretir. Exchange alanına yazılan pointer, bu UTF-8 dönüşümünün çıktısıdır.
+`$f6705`'in STRING kolu kaynak String'i `$f442` ile alır, sonra `$f576` üzerinden UTF-8 CharString üretir. Exchange alanına yazılan pointer, bu UTF-8 dönüşümünün çıktısıdır.
 
-Bu nedenle önceki aşamalarda gönderim breakpoint'inde görülen `0x14EE6A60):
+Bu nedenle önceki aşamalarda gönderim breakpoint'inde görülen `0x14EE6A60`:
 - Base64 metnini taşıyan UTF-8 CharString pointer'ıdır.
 - Kaynak Variant'ın offset 8 alanındaki String nesnesi değildir.
-- Kaynak String'in UTF-32 karakter verisi pointer'ı `source_data_ptr) ile karıştırılmamalıdır.
+- Kaynak String'in UTF-32 karakter verisi pointer'ı `source_data_ptr` ile karıştırılmamalıdır.
 
-İki bellek nesnesi aynı metni temsil edebilir; fakat dönüşüm ve kopyalama adımları nedeniyle pointer'larının aynı olduğu varsayılamaz. Böylece artık iki ayrı adres izlenmelidir: kaynak `source_data_ptr) ve exchange çıktısı `0x14EE6A60).
+İki bellek nesnesi aynı metni temsil edebilir; fakat dönüşüm ve kopyalama adımları nedeniyle pointer'larının aynı olduğu varsayılamaz. Böylece artık iki ayrı adres izlenmelidir: kaynak `source_data_ptr` ve exchange çıktısı `0x14EE6A60`.
 
 ### 4. Function-table kaydı ve dolaylı çağrı
 
-22 WAT parçasının tamamında `$f56560) için doğrudan `call $f56560` bulunmadı. Fonksiyon, `index_wat_part_021.wat)'ın `$e0` element tablosunda kayıtlıdır. Segment `i32.const 1` ile başladığından ve `$f56560) listedeki 475. öğe olduğundan function-table slot'u 475'tir.
+22 WAT parçasının tamamında `$f56560` için doğrudan `call $f56560` bulunmadı. Fonksiyon, `index_wat_part_021.wat)'ın `$e0` element tablosunda kayıtlıdır. Segment `i32.const 1` ile başladığından ve `$f56560` listedeki 475. öğe olduğundan function-table slot'u 475'tir.
 
 Bu kayıt, çağrının dolaylı function-table dispatch üzerinden gerçekleştiğini destekler. Slot bilgisi tek başına ilgili `call_indirect` çağrı noktasını veya runtime çağıranı belirlemez; bu eşleştirme açık kalır.
 
 ### 5. Kesinleşenler ve açık kalanlar
 
 **Kesinleşen:**
-- Gerçek gönderim köprüsündeki Variant dizisi `$f56560.p3); `p4) argüman sayısıdır.
-- İkinci Variant'ın statik seçme formülü `*(p_args + 4))'tür; hedef çağrıda `p_pos=1) runtime'da doğrulanmalıdır.
+- Gerçek gönderim köprüsündeki Variant dizisi `$f56560.p3`; `p4` argüman sayısıdır.
+- İkinci Variant'ın statik seçme formülü `*(p_args + 4)`'tür; hedef çağrıda `p_pos=1` runtime'da doğrulanmalıdır.
 - STRING Variant'ın içindeki String nesnesi Variant offset 8'dedir.
-- Kaynak String payload'ı UTF-32 codepoint verisidir; `$f576) bunu UTF-8 CharString'a dönüştürür.
-- `0x14EE6A60), kaynak Variant payload pointer'ı değil, UTF-8 dönüşüm çıktısıdır.
-- `$f56560), `$e0) function table içinde slot 475'te kayıtlıdır ve WAT'ta doğrudan çağrı noktası yoktur.
+- Kaynak String payload'ı UTF-32 codepoint verisidir; `$f576` bunu UTF-8 CharString'a dönüştürür.
+- `0x14EE6A60`, kaynak Variant payload pointer'ı değil, UTF-8 dönüşüm çıktısıdır.
+- `$f56560`, `$e0` function table içinde slot 475'te kayıtlıdır ve WAT'ta doğrudan çağrı noktası yoktur.
 
 **Henüz runtime'da elde edilmeyen:**
-- Hedef gönderimde `$f56560.p3), `$f56560.p4) ve `p_args[1])'in sayısal değerleri.
-- `p_args[1]) Variant tür kodu.
-- STRING ise `source_data_ptr) ve `source_char_count) değerleri.
-- Aynı çağrıda kaynak Variant ile `0x14EE6A60) UTF-8 exchange pointer'ı arasındaki doğrudan eşleşme.
+- Hedef gönderimde `$f56560.p3`, `$f56560.p4` ve `p_args[1]`'in sayısal değerleri.
+- `p_args[1]` Variant tür kodu.
+- STRING ise `source_data_ptr` ve `source_char_count` değerleri.
+- Aynı çağrıda kaynak Variant ile `0x14EE6A60` UTF-8 exchange pointer'ı arasındaki doğrudan eşleşme.
 - Slot 475'i çağıran kesin dolaylı dispatch noktası.
 
-**Sonraki hedef:** Yeni Base64 veya 29-byte yakalaması yapmadan, gerçek gönderim breakpoint'inde `$f56560.p3), `$f56560.p4), `p_args[1]) ve Variant türünü birlikte kaydetmek. STRING ise `source_data_ptr) ve `source_char_count) okunmalı; callback 458'in `p_pos=1) turundaki exchange pointer'ı `0x14EE6A60) ile karşılaştırılmalıdır. Böylece kaynak Variant'ın kendisi, dönüştürülmüş UTF-8 çıktısından ayrı olarak tanımlanabilir.
+**Sonraki hedef:** Yeni Base64 veya 29-byte yakalaması yapmadan, gerçek gönderim breakpoint'inde `$f56560.p3`, `$f56560.p4`, `p_args[1]` ve Variant türünü birlikte kaydetmek. STRING ise `source_data_ptr` ve `source_char_count` okunmalı; callback 458'in `p_pos=1` turundaki exchange pointer'ı `0x14EE6A60` ile karşılaştırılmalıdır. Böylece kaynak Variant'ın kendisi, dönüştürülmüş UTF-8 çıktısından ayrı olarak tanımlanabilir.
