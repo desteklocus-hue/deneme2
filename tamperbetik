@@ -995,14 +995,12 @@
         return socket;
     }
 
-    function sendLootThroughGameSocket(action, payload) {
+    function buildLootApplicationPayload(action, payload) {
         let bytes;
 
         if (action === "open_bundle") {
-            // Doğrulanmış uygulama payload'ı: 0x24 + bundle ID (uint32 LE).
             bytes = [0x24].concat(uint32LE(payload.bundle_id));
         } else if (action === "get_item") {
-            // Mevcut uygulama protokolü: 0x26 + bundle ID + item ID.
             bytes = [0x26]
                 .concat(uint32LE(payload.bundle_id))
                 .concat(uint32LE(payload.item_id));
@@ -1010,25 +1008,76 @@
             throw new Error("Desteklenmeyen loot eylemi: " + action);
         }
 
-        const socket = getGameSocketAdapter();
-        const base64 = bytesToBase64(bytes);
+        return bytes;
+    }
 
-        // İstenen doğrudan bağlantı: oyun adaptörünün kendi send fonksiyonu.
-        socket.send(GAME_SOCKET_ID, base64);
+    // Tam DATA çerçevesi: 03 + uint64LE offset + AA55 + uint16LE payloadLen
+    // + payload + 55AA. Offset, istemcinin gerçek transport state'inden gelmelidir.
+    function buildDataFrame(payloadBytes, offset) {
+        if (!Array.isArray(payloadBytes) || payloadBytes.length === 0) {
+            throw new Error("DATA payload boş veya geçersiz.");
+        }
+        if (!Number.isSafeInteger(offset) || offset < 0) {
+            throw new Error("Gerçek istemci transport offset'i gerekli.");
+        }
+        if (payloadBytes.length > 0xFFFF) {
+            throw new Error("Payload uint16 uzunluk sınırını aşıyor.");
+        }
+
+        const innerLength = payloadBytes.length + 6;
+        const bytes = [0x03];
+
+        // 8 byte little-endian offset; JS safe integer aralığıyla sınırlı.
+        let remaining = offset;
+        for (let i = 0; i < 8; i++) {
+            bytes.push(remaining % 256);
+            remaining = Math.floor(remaining / 256);
+        }
+
+        bytes.push(0xAA, 0x55, payloadBytes.length & 0xFF,
+            (payloadBytes.length >>> 8) & 0xFF);
+        bytes.push.apply(bytes, payloadBytes);
+        bytes.push(0x55, 0xAA);
 
         return {
-            adapter: "rtenv.ko.socket.send",
-            socket_id: GAME_SOCKET_ID,
-            readyState: 1,
+            bytes: bytes,
+            innerLength: innerLength,
+            nextOffset: offset + innerLength
+        };
+    }
+
+    // Salt üretici: gerçek offset ve istemci ACK/kuyruk senkronizasyonu
+    // sağlanmadan rtenv.ko.socket.send çağrılmaz.
+    page.koTrackerBuildLootFrame = function (action, payload, offset) {
+        const appPayload = buildLootApplicationPayload(action, payload || {});
+        const frame = buildDataFrame(appPayload, offset);
+        return {
             action: action,
-            byteLength: bytes.length,
-            payloadHex: bytes.map(function (b) {
+            applicationPayloadHex: appPayload.map(function (b) {
                 return b.toString(16).padStart(2, "0");
             }).join(" "),
-            payloadBase64: base64,
-            invoked: true,
-            serverAccepted: false
+            frameHex: frame.bytes.map(function (b) {
+                return b.toString(16).padStart(2, "0");
+            }).join(" "),
+            frameBase64: bytesToBase64(frame.bytes),
+            innerLength: frame.innerLength,
+            nextOffset: frame.nextOffset,
+            sent: false,
+            reason: "Frame oluşturuldu; istemci _up_total/ACK kuyruğu ile senkronize edilmeden gönderilmez."
         };
+    }
+
+    function sendLootThroughGameSocket(action, payload) {
+        const appPayload = buildLootApplicationPayload(action, payload);
+
+        // Ham 5/9 byte oyun payload'ını socket.send'e vermek hatalıdır.
+        // Doğru offset ve Godot gönderim kuyruğu bağlantısı henüz mevcut değil.
+        throw new Error(
+            "Güvenli gönderim durduruldu. Uygulama payload'ı doğrulandı (" +
+            appPayload.length +
+            " byte), ancak gerçek istemci transport offset/_up_total/ACK durumu " +
+            "bağlanmadan socket.send üzerinden DATA çerçevesi gönderilmeyecek."
+        );
     }
 
     // --------------------------------------------------
