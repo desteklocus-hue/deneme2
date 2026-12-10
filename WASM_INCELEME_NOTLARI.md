@@ -2368,15 +2368,15 @@ Eğer `$f7421` çağrısı `[$p0] == 24` dalından geçerse, önceki aşamada ç
 ### 5. Kanıt sınırları ve düzeltme
 
 **Kesinleşen:**
-- `$f2316` çağrı noktasında `$f7421)'e verilen dördüncü argüman yerel `$p3`'tür.
-- Bu yerel `$p3`,  çağrıdan hemen önce `$p5) tabanlı bir adresten `offset=4` yüklenerek yeniden atanır.
+- `$f2316` çağrı noktasında `$f7421`'e verilen dördüncü argüman yerel `$p3`'tür.
+- Bu yerel `$p3`,  çağrıdan hemen önce `$p5` tabanlı bir adresten `offset=4` yüklenerek yeniden atanır.
 - İlgili kod yolunda `$p5`,  `$p1 + 444` alanından alınan tablo tabanıyla başlatılır; indeksleme ve kayıt alanı okumalarıyla kaynak değer türetilir.
 - `$f7421`'in 24 dalı seçilirse bu değer `$f56560.p4`'e, `$l12` ise `$f56560.p3`'e aktarılır.
 
 **Henüz kanıtlanmayan:**
 - Bu kayıt alanının semantik olarak Variant pointer dizisi olduğunun kesinliği.
-- Bu kod yolundaki `$f7421) çağrısında `[$p0] == 24) koşulunun gerçek 29-byte gönderim için sağlanması.
-- Türetilen pointer'ın `0x14EE6A60) Base64 metninin adresine veya onun içeriğine doğrudan eşit/bağlı olması.
-- `$l12)'nin gerçek örnekteki sayısal değeri ve dizideki elemanların Variant türleri.
+- Bu kod yolundaki `$f7421` çağrısında `[$p0] == 24` koşulunun gerçek 29-byte gönderim için sağlanması.
+- Türetilen pointer'ın `0x14EE6A60` Base64 metninin adresine veya onun içeriğine doğrudan eşit/bağlı olması.
+- `$l12`'nin gerçek örnekteki sayısal değeri ve dizideki elemanların Variant türleri.
 
-**Düzeltme notu:** 28. aşamadaki `$f56560.p4 ← $f7421.p3) aktarım eşlemesi doğrudur; ancak bunu `$f2316)'nın giriş parametresi `$p3`'ü olarak okumak doğru değildir. Burada aktarılan değer, `$f2316) gövdesinde yeniden atanmış yerel `$p3`'tür.
+**Düzeltme notu:** 28. aşamadaki `$f56560.p4 ← $f7421.p3) aktarım eşlemesi doğrudur; ancak bunu `$f2316`'nın giriş parametresi `$p3`'ü olarak okumak doğru değildir. Burada aktarılan değer, `$f2316) gövdesinde yeniden atanmış yerel `$p3`'tür.
