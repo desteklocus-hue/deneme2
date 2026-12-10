@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KO Tracker - Yerel HTTP Koprusu
 // @namespace    KO-Tracker
-// @version      6.8
+// @version      6.9
 // @description  HTTP köprüsü, pasif WebSocket gözlemi ve Godot runtime tanısı
 // @author       KO Tracker
 // @match        https://play.mykoretro.com/*
@@ -263,7 +263,7 @@
         page.koTrackerMesajGonder({
             type: "runtime_probe",
             source: "tampermonkey",
-            version: "6.6",
+            version: "6.9",
             runtime: runtime,
             timestamp: Date.now()
         });
@@ -1282,7 +1282,7 @@
 
     page.koTrackerDurum = function () {
         const result = {
-            version: "6.6",
+            version: "6.9",
             bridgeUrl: BASE_URL,
             runtimeProbe: state.runtimeProbe,
             ready: state.ready,
@@ -1322,7 +1322,7 @@
         page.koTrackerMesajGonder({
             type: "bridge_test",
             source: "tampermonkey",
-            version: "6.6",
+            version: "6.9",
             message: "KO Tracker HTTP köprüsü çalışıyor.",
             timestamp: Date.now()
         });
@@ -1395,6 +1395,6 @@
         }, 500);
     }, 1500);
 
-    console.log("[KO TRACKER] Tampermonkey v6.6 hazır.");
+    console.log("[KO TRACKER] Tampermonkey v6.9 hazır.");
 
 })();
