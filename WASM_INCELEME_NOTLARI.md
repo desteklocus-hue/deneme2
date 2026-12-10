@@ -2763,13 +2763,13 @@ raw_ptr = *(uint32_t *)(p_arr + offsetof(Vector, _cowdata._ptr))
 length  = *(uint64_t *)(raw_ptr - DATA_OFFSET + SIZE_OFFSET)
 ```
 
-Bu build'in 32-bit WASM yerleşiminde `VectorWriteProxy) boş üyesi ilk byte'ı kaplar; `CowData) pointer'ı 4-byte hizalamayla Vector nesnesinde offset 4'e gelir. Dolayısıyla pointer okuma adayı:
+Bu build'in 32-bit WASM yerleşiminde `VectorWriteProxy` boş üyesi ilk byte'ı kaplar; `CowData` pointer'ı 4-byte hizalamayla Vector nesnesinde offset 4'e gelir. Dolayısıyla pointer okuma adayı:
 
 ```text
 raw_ptr = *(uint32_t *)(p_arr + 4)
 ```
 
-CowData için `USize = uint64_t), `CAPACITY_OFFSET = 8), `SIZE_OFFSET = 16) olur. Eğer bu WASM derlemesinde `Memory::MAX_ALIGN = 16` ise `DATA_OFFSET = 32) ve uzunluk alanı `raw_ptr - 16` adresindedir:
+CowData için `USize = uint64_t), `CAPACITY_OFFSET = 8`,  `SIZE_OFFSET = 16) olur. Eğer bu WASM derlemesinde `Memory::MAX_ALIGN = 16` ise `DATA_OFFSET = 32` ve uzunluk alanı `raw_ptr - 16` adresindedir:
 
 ```text
 length = *(uint64_t *)(raw_ptr - 16)
@@ -2783,7 +2783,7 @@ Godot Variant'da `PACKED_BYTE_ARRAY` türü `Variant::PackedArrayRef<uint8_t>` k
 
 WASM32 düzeninde:
 - Variant tür alanı offset 0'dadır.
-- 8-byte hizalı `_data) alanındaki `packed_array) pointer'ı offset 8'dedir.
+- 8-byte hizalı `_data` alanındaki `packed_array` pointer'ı offset 8'dedir.
 - `PackedArrayRefBase`, vtable pointer'ı ve 4-byte `SafeRefCount` nedeniyle 8 byte'tır.
 - `Vector<uint8_t>` üyesi PackedArrayRef içinde offset 8'de başlar.
 
@@ -2806,7 +2806,7 @@ Uzunluk yine `raw_ptr - DATA_OFFSET + SIZE_OFFSET` başlığından okunur.
 ### 4. Bu aşamada çözülen ve eksik kalan
 
 **Kesinleşen:**
-- `Marshalls.raw_to_base64`,  `PackedByteArray`'in gerçek pointer ve size değerlerini Base64 encoder'a verir.
+- `Marshalls.raw_to_base64`, `PackedByteArray`'in gerçek pointer ve size değerlerini Base64 encoder'a verir.
 - Ham tamponun uzunluğu 29-byte örneğinde 29'dur.
 - PackedByteArray Variant → PackedArrayRef → Vector → CowData → ham data pointer zincirinin kaynak kod düzeyindeki yapısı çözüldü.
 - `Vector<uint8_t>` nesnesi elde edilirse gerçek byte pointer'ı ve uzunluğu doğrudan hesaplanabilir.
