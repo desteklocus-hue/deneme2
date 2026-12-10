@@ -2719,3 +2719,100 @@ entry.ws.send(decoded_bytes)
 29-byte WebSocket verisi ile `0x14EE6A60` Base64 metni arasındaki ilişki artık yalnızca içerik eşleşmesi değil: aday metnin pointer'ı, gerçek gönderim sırasında kullanılan Godot-JS exchange alanında da görülmüştür. Bu, Base64 metninin JS tarafındaki gönderim fonksiyonuna taşındığına dair doğrudan bellek kanıtıdır.
 
 Bu noktadan sonraki araştırma Base64/JS wrapper katmanını tekrar incelememeli; `Platform.socket_send`'e verilen ham `bytes` tamponunun kaynağına ve `Marshalls.raw_to_base64` öncesindeki dönüşüm zincirine odaklanmalıdır.
+
+
+## Otuz dördüncü aşama — raw_to_base64 öncesindeki PackedByteArray tamponunun adres/uzunluk formülü
+
+- İnceleme tarihi: 2026-12-10.
+- Kaynaklar: Godot `core/core_bind.cpp), `core/variant/variant.h), `core/variant/variant_internal.h), `core/templates/vector.h), `core/templates/cowdata.h), `core/templates/safe_refcount.h).
+
+### 1. raw_to_base64'in gerçek yaptığı işlem
+
+Godot C++ kaynak kodundaki uygulama:
+
+```cpp
+String Marshalls::raw_to_base64(const Vector<uint8_t> &p_arr) {
+    String ret = CryptoCore::b64_encode_str(p_arr.ptr(), p_arr.size());
+    ERR_FAIL_COND_V(ret.is_empty(), ret);
+    return ret;
+}
+```
+
+Bu, Base64 encoder'a doğrudan iki değer verildiğini kanıtlar:
+- `p_arr.ptr()): Base64'e çevrilen ham byte tamponunun adresi.
+- `p_arr.size()): ham byte tamponunun uzunluğu.
+
+Kaynak: https://github.com/godotengine/godot/blob/b05456ca643b6c2cff572a2e25b95a94de5a6b51/core/core_bind.cpp
+
+29-byte örneğinde Base64 çözümü 29 byte verdiği için `p_arr.size()) beklenen değeri 29'dur. Bu, Base64 metninin uzunluğu olan 40 ile karıştırılmamalıdır.
+
+### 2. Vector/CowData bellek yerleşimi
+
+Godot `Vector<T>), `VectorWriteProxy<T> write) ve `CowData<T> _cowdata) üyelerini içerir. `CowData<T>) içindeki ilk alan `_ptr), gerçek eleman tamponunun adresidir. `Vector<T>::ptr()) bu pointer'ı; `Vector<T>::size()) ise CowData başlığındaki size alanını döndürür.
+
+CowData başlığında:
+- refcount alanı offset `REF_COUNT_OFFSET),
+- capacity alanı `CAPACITY_OFFSET),
+- size alanı `SIZE_OFFSET),
+- veri başlangıcı `DATA_OFFSET) konumundadır.
+
+Buna göre `p_arr), yani `Vector<uint8_t>) nesnesinin adresi elde edildiğinde:
+
+```text
+raw_ptr = *(uint32_t *)(p_arr + offsetof(Vector, _cowdata._ptr))
+length  = *(uint64_t *)(raw_ptr - DATA_OFFSET + SIZE_OFFSET)
+```
+
+Bu build'in 32-bit WASM yerleşiminde `VectorWriteProxy) boş üyesi ilk byte'ı kaplar; `CowData) pointer'ı 4-byte hizalamayla Vector nesnesinde offset 4'e gelir. Dolayısıyla pointer okuma adayı:
+
+```text
+raw_ptr = *(uint32_t *)(p_arr + 4)
+```
+
+CowData için `USize = uint64_t), `CAPACITY_OFFSET = 8), `SIZE_OFFSET = 16) olur. Eğer bu WASM derlemesinde `Memory::MAX_ALIGN = 16) ise `DATA_OFFSET = 32) ve uzunluk alanı `raw_ptr - 16) adresindedir:
+
+```text
+length = *(uint64_t *)(raw_ptr - 16)
+```
+
+Son iki sayısal offset, hedef WASM derlemesinin `max_align_t) hizalamasıyla doğrulanmalıdır; formülün sembolik hali kaynak koddan kesindir.
+
+### 3. PackedByteArray Variant üzerinden p_arr adresi
+
+Godot Variant'da `PACKED_BYTE_ARRAY) türü `Variant::PackedArrayRef<uint8_t>) kullanır. `VariantInternal::get_byte_array()), Variant'ın `_data.packed_array) pointer'ından PackedArrayRef içindeki `Vector<uint8_t> array) üyesine ulaşır.
+
+WASM32 düzeninde:
+- Variant tür alanı offset 0'dadır.
+- 8-byte hizalı `_data) alanındaki `packed_array) pointer'ı offset 8'dedir.
+- `PackedArrayRefBase), vtable pointer'ı ve 4-byte `SafeRefCount) nedeniyle 8 byte'tır.
+- `Vector<uint8_t>) üyesi PackedArrayRef içinde offset 8'de başlar.
+
+Buna göre `V), `PACKED_BYTE_ARRAY) Variant kaydının adresiyse, `p_arr) nesnesinin adresi:
+
+```text
+packed_ref = *(uint32_t *)(V + 8)
+p_arr      = packed_ref + 8
+raw_ptr    = *(uint32_t *)(p_arr + 4)
+```
+
+Birleştirilmiş ifade:
+
+```text
+raw_ptr = *(uint32_t *)(*(uint32_t *)(V + 8) + 12)
+```
+
+Uzunluk yine `raw_ptr - DATA_OFFSET + SIZE_OFFSET) başlığından okunur.
+
+### 4. Bu aşamada çözülen ve eksik kalan
+
+**Kesinleşen:**
+- `Marshalls.raw_to_base64), `PackedByteArray)'in gerçek pointer ve size değerlerini Base64 encoder'a verir.
+- Ham tamponun uzunluğu 29-byte örneğinde 29'dur.
+- PackedByteArray Variant → PackedArrayRef → Vector → CowData → ham data pointer zincirinin kaynak kod düzeyindeki yapısı çözüldü.
+- `Vector<uint8_t>) nesnesi elde edilirse gerçek byte pointer'ı ve uzunluğu doğrudan hesaplanabilir.
+
+**Henüz elde edilmeyen:**
+- 29-byte gönderime ait `Platform.socket_send) çağrısında `Marshalls.raw_to_base64)'e verilen PackedByteArray Variant adresi `V).
+- Bu nedenle gerçek WASM ham tampon adresi `raw_ptr) henüz sayısal olarak bulunmadı.
+
+**Sonraki hedef:** GDScript `Platform.socket_send(handle, bytes)) çağrısındaki `bytes) Variant adresini, `Marshalls.raw_to_base64) çağrısına girerken tespit etmek. Bu tek adres bulunduğunda yukarıdaki kaynak-kod tabanlı formülle 29 byte'ın gerçek WASM pointer'ı ve uzunluğu hesaplanabilir.
