@@ -2890,3 +2890,65 @@ Genel `$f6705` çağrı noktaları artık kaynak Variant eşlemesi bakımından 
 5. Bu pointer eşleşmesi sağlanırsa, aynı kaynak Variant'ın oluşturulduğu WASM fonksiyonuna geriye doğru git; Base64 metninin ilk yazıldığı işlemi orada ara.
 
 Bu adımlar için yeni 29-byte örnek yakalamak veya Base64 metnini yeniden aramak gerekmiyor. WAT statik incelemesi bellek adresini ve runtime tür değerini tek başına veremediğinden, son iki eşlemenin debugger'da aynı gönderim çağrısı üzerinde alınması gerekir.
+
+
+## Otuz altıncı aşama — Gerçek gönderim köprüsünde callback 458'in dolaylı çağrılması
+
+- İnceleme tarihi: 2026-12-10.
+- Kaynak: `index_wat_part_019.wat`, `$f56560` gövdesi; fonksiyon başlangıcı satır 540597.
+- Bu aşama, 35. aşamadaki beş doğrudan `call $f6705` noktasının neden gerçek gönderim çağrısını tek başına temsil etmediğini netleştirir.
+
+### 1. Gerçek gönderim köprüsünün çağrısı
+
+`$f56560` imzası:
+
+```wat
+(func $f56560 (type $t6)
+  (param $p0 i32) (param $p1 i32) (param $p2 i32)
+  (param $p3 i32) (param $p4 i32) (param $p5 i32))
+```
+
+Fonksiyon gövdesinde `$a.Af` çağrısından hemen önce parametreler şu sırayla hazırlanır:
+
+- Nesne/metot bağlamı: önceki `$f576` dönüşümünden gelen değer.
+- Argüman işaretçi dizisi: `$p3`.
+- Argüman sayısı: `$p4`.
+- Dönüştürme callback tablo indeksi: `458`.
+- Exchange alanı: `$l6 + 24`.
+- Lock alanı: `$l6 + 16`.
+- Serbest bırakma callback tablo indeksi: `459`.
+
+Ardından `call $a.Af` yapılır. Bu düzen, gerçek gönderim köprüsünün `$f6705` fonksiyonunu doğrudan `call $f6705` komutuyla çağırmadığını; callback 458'i JavaScript wrapper'a vererek dönüşümün callback/fonksiyon tablosu üzerinden yapılmasını sağladığını gösterir.
+
+### 2. Önceki beş doğrudan çağrıyla kritik fark
+
+35. aşamada bulunan beş doğrudan `call $f6705` noktası, kendi yerel `p_args` dizilerini kurup callback'i doğrudan çağıran başka fonksiyonlardır. Gerçek gönderim yolu ise:
+
+```text
+$f56560
+  → $a.Af
+      → callback 458
+          → function table
+              → $f6705
+```
+
+Bu nedenle beş doğrudan çağrı noktasının kaynak Variant'ları, gerçek gönderim çağrısının `$p3` dizisindeki Variant'larla karıştırılmamalıdır. 35. aşamadaki eşlemeler geçerlidir; ancak hedef gönderim argümanının kaynağını belirlemezler.
+
+### 3. Bu aşamada kesinleşen ve açık kalan
+
+**Kesinleşen:**
+- Gerçek gönderim köprüsü `$f56560` içinden `$a.Af` çağrısına callback indeksi 458 verilir.
+- Aynı çağrıya `$p3` argüman dizisi, `$p4` argüman sayısı, exchange ve lock alanları aktarılır.
+- `$f6705`, gerçek gönderim yolunda doğrudan çağrı değil, callback 458 üzerinden dolaylı çağrılan dönüşüm fonksiyonudur.
+- Bu yüzden gerçek gönderim için incelenmesi gereken Variant dizisi `$f56560.p3`'tür; 35. aşamadaki diğer fonksiyonların yerel dizileri değildir.
+
+**Henüz runtime ile doğrulanmayan:**
+- Gerçek gönderimde `$p4`'ün sayısal değeri.
+- `$p3[1]` işaretçisinin gerçek sayısal adresi ve gösterdiği Variant'ın tür kodu.
+- Callback 458'in `p_pos=1) turunda `r_val->p` alanına yazdığı pointer'ın `0x14EE6A60) olup olmadığı.
+
+### 4. Bir sonraki kesin kontrol
+
+Yeni WAT taraması yerine gerçek gönderim breakpoint'inde `$f56560` frame'i açılmalı; `$p3` ve `$p4` okunmalıdır. `$p3) bir 32-bit işaretçi dizisidir: `p_args[0] = *(uint32_t*)($p3)`, `p_args[1] = *(uint32_t*)($p3+4)`. İkinci işaretçinin gösterdiği Variant'ın ilk 32-bit alanı tür kodudur. Callback 458'in ikinci turunda exchange alanındaki pointer, önceki `0x14EE6A60) değeriyle karşılaştırılmalıdır.
+
+WAT tek başına bu runtime adreslerini veya tür değerlerini vermez. Dolayısıyla bu aşamada kaynak Variant'ın adresi ya da Base64 üretim talimatı bulunduğu iddia edilmiyor.
