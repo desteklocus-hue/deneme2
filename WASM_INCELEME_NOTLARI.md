@@ -2724,7 +2724,13 @@ Bu noktadan sonraki araştırma Base64/JS wrapper katmanını tekrar incelememel
 ## Otuz dördüncü aşama — raw_to_base64 öncesindeki PackedByteArray tamponunun adres/uzunluk formülü
 
 - İnceleme tarihi: 2026-12-10.
-- Kaynaklar: Godot `core/core_bind.cpp`, `core/variant/variant.h`, `core/variant/variant_internal.h`, `core/templates/vector.h`, `core/templates/cowdata.h`, `core/templates/safe_refcount.h`.
+- Kaynaklar (Godot 4.5-stable):
+  - `core_bind.cpp`: https://github.com/godotengine/godot/blob/4.5-stable/core/core_bind.cpp
+  - `variant.h`: https://github.com/godotengine/godot/blob/4.5-stable/core/variant/variant.h
+  - `variant_internal.h`: https://github.com/godotengine/godot/blob/4.5-stable/core/variant/variant_internal.h
+  - `vector.h`: https://github.com/godotengine/godot/blob/4.5-stable/core/templates/vector.h
+  - `cowdata.h`: https://github.com/godotengine/godot/blob/4.5-stable/core/templates/cowdata.h
+  - `safe_refcount.h`: https://github.com/godotengine/godot/blob/4.5-stable/core/templates/safe_refcount.h
 
 ### 1. raw_to_base64'in gerçek yaptığı işlem
 
