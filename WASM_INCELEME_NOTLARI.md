@@ -2600,7 +2600,7 @@ Bu kontroller yeni 29-byte yakalama veya Base64 araması değildir; daha önce b
 - `$l6 + 16`: `p_lock` çıktı alanı.
 - `$p0`: JavaScript çağrısının dönüş değerinin yazılacağı Variant hedefi.
 
-Çağrıdan sonra WAT, `$a.Af` dönüş türünü ve aynı `$l6 + 24` exchange alanını `$f8080`'e verir; `$f8080` sonucu `$p0` Variant hedefine yazar. Bu nedenle `$p0` giriş argüman dizisi değildir; dönüş Variant hedefidir. Önceki DevTools `var0Fields` dökümü `$p0` belleğinden alındıysa, onun alanları `p_args` olarak yorumlanmamalıdır.
+Çağrıdan sonra WAT, `$a.Af` dönüş türünü ve aynı `$l6 + 24` exchange alanını `$f8080`'e verir; `$f8080` sonucu `$p0` Variant hedefine yazar. Bu nedenle `$p0` giriş argüman dizisi değildir; dönüş Variant hedefidir. WAT'ta `$p0` yalnızca `$a.Af` döndükten sonra `$f8080` çağrısıyla yazılır. Dolayısıyla breakpoint henüz `obj[method](...args)` içindeki WebSocket gönderimindeyken `$p0` alanları bu çağrının dönüşü değildir; `var0Fields[0]` içindeki `0x14EE6A60` değeri eski/stale içerik olabilir ve `p_args` olarak yorumlanmamalıdır. Bu örnekte anlamlı eşleşme `$l6 + 24` exchange alanındadır.
 
 ### 2. JavaScript wrapper'ın exchange alanını nasıl kullandığı
 
