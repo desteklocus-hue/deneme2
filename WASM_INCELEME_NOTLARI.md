@@ -2750,12 +2750,12 @@ Kaynak: https://github.com/godotengine/godot/blob/4.5-stable/core/core_bind.cpp
 
 Godot 4.5-stable `Vector<T>`, önce boş `VectorWriteProxy<T> write` üyesini, ardından `CowData<T> _cowdata` üyesini içerir. Boş proxy üyesi bir byte yer kaplar; `CowData` 4-byte hizalandığı için `_cowdata._ptr` WASM32 Vector nesnesinde offset 4'e gelir.
 
-`CowData<T>) 4.5-stable sürümünde capacity alanı içermez. Başlık düzeni:
+`CowData<T>` 4.5-stable sürümünde capacity alanı içermez. Başlık düzeni:
 - `SafeNumeric<USize>` refcount: offset 0.
 - `USize` size: offset 8.
 - `T[]` veri: `DATA_OFFSET`.
 
-`USize = uint64_t) olduğundan `SIZE_OFFSET = 8). `DATA_OFFSET`, `SIZE_OFFSET + sizeof(USize)` değerinin `alignof(max_align_t)`'a hizalanmasıdır. WASM32 hedefinde `alignof(max_align_t) = 16` ise `DATA_OFFSET = 16`; bu durumda size alanı data pointer'ından 8 byte öncededir.
+`USize = uint64_t` olduğundan `SIZE_OFFSET = 8`. `DATA_OFFSET`, `SIZE_OFFSET + sizeof(USize)` değerinin `alignof(max_align_t)`'a hizalanmasıdır. WASM32 hedefinde `alignof(max_align_t) = 16` ise `DATA_OFFSET = 16`; bu durumda size alanı data pointer'ından 8 byte öncededir.
 
 `p_arr`, yani `Vector<uint8_t>` nesnesinin adresi elde edildiğinde:
 
