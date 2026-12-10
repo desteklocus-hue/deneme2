@@ -2233,3 +2233,76 @@ Bu runtime görüntüsünde `methodName: "s"` ve `var0Fields` değerleri de rapo
 - 29 byte'lık WebSocket payload yakalaması, Base64 çözümlemesi ve `0x14EE6A60` aday metin eşleşmesi tamamlanmış bulgulardır; yeniden yaptırılmayacaktır.
 - `$f6705` callback eşlemesi, STRING Variant davranışı ve eski 9 byte'lık örnek de önceki aşamalarda belgelenmiştir; tekrar açılmayacaktır.
 - Kalan dar hedef, mevcut runtime kanıtını kullanarak `0x14EE6A60` adresindeki metni ilgili wrapper çağrısının Variant argümanına bağlamak ve metni oluşturan önceki WASM veri akışını bulmaktır.
+
+
+## Yirmi sekizinci aşama — f2316 → f7421 dolaylı gönderim hedefinin parametre aktarımı
+
+- İnceleme tarihi: 2026-12-10.
+- Kaynaklar: ko_functions.txt, ko_trace_functions.txt; önceki aşamalarda kaydedilmiş gerçek WASM çağrı stack'i.
+- Bu aşama, 27. aşamadaki 0x14EEA60 Base64 eşleşmesini yeniden incelemez. Amaç, mevcut wrapper çağrısına ulaşan parametre yolunu statik WAT ile daraltmaktır.
+
+### 1. Doğrudan çağrı noktaları
+
+- $f43550 gövdesinde call $f2316 açıkça bulunur. Bu, $f43550 → $f2316 bağlantısının doğrudan WAT çağrısı olduğunu doğrular.
+- ko_trace_functions.txt içindeki tam $f2316 gövdesinde iki ayrı call $f7421 noktası bulundu. Dolayısıyla $f2316 → $f7421 bağlantısı da doğrudan WAT çağrısıyla doğrulanmıştır.
+- Çağrı noktalarından birinde $f7421'e verilen altı parametre sırasıyla $p4, $p5, $l12, eski $p3, $l7+472 ve $l7+460 değerleridir. Çağrı öncesindeki $l8 alanından yüklenen değer, çevreleyen kontrol akışının stack sonucudur; altı parametreli çağrı argümanı olarak sayılmamıştır.
+
+### 2. f7421 içindeki iki farklı dispatch yolu
+
+$f7421 imzası altı adet i32 parametredir ve $f56560 ile aynı WASM fonksiyon tipini ($t6) kullanır.
+
+- İlk dal, $p0 adresindeki ilk i32 değerinin 24 olup olmadığını kontrol eder.
+- Bu dalda nesne işaretçisinin vtable alanından (p0 → load → offset 56) fonksiyon tablosu indeksi alınır ve call_indirect $Uf (type $t6) çalıştırılır.
+- Bu dolaylı çağrıya verilen altı argüman sırası: yerel sonuç alanı $l6, $p0, $p1, $p2, $p3, $p5.
+- İkinci dalda ise $f419 ile başka bir kayıt/çağrı girdisi hazırlanır; fonksiyon tablosu hedefi bu kaydın içinden okunarak yine call_indirect yapılır. Bu ikinci dalın argüman yerleşimi ilk daldan farklıdır.
+
+### 3. Runtime stack ile eşleştirme ve yeni parametre bağı
+
+Önceki gerçek gönderim stack'inde $f7421 çerçevesinin hemen altında/üstünde $f56560 çerçevesi gözlenmişti; $f56560 da $t6 imzasına sahiptir. Bu nedenle runtime'da gözlenen $f7421 dolaylı çağrısının hedefinin $f56560 olduğu, statik call_indirect yapısıyla uyumludur. Hedef eşlemesi çalışma zamanı stack kanıtına dayanır; yalnızca ortak fonksiyon tipi hedef kimliğini kanıtlamaz.
+
+Eğer ilgili gönderim çağrısı $f7421'in p0.load == 24 dalından geçtiyse, dolaylı çağrı argümanlarının konumları nedeniyle:
+
+- $f56560.$p3 ← $f7421.$p2
+- $f56560.$p4 ← $f7421.$p3
+
+Önceki aşamalarda $f56560 için doğrulanan eşleme $p3 = argüman sayısı, $p4 = Variant işaretçileri dizisinin taban adresi (p_args) olduğundan, bu dalda argüman sayısı ve Variant dizisi adresinin $f7421'in $p2/$p3 parametrelerinden taşındığı sonucuna varılır.
+
+Bu eşleme dal koşuluna bağlıdır. 27. aşamadaki 29 byte örneğinin aynı çağrısında $f7421 için p0.load == 24 koşulunun gerçekten sağlandığı henüz ayrı bir runtime değeriyle kaydedilmemiştir. Bu nedenle bu aktarım, statik dal içindeki kesin parametre eşlemesi; ilgili örnek için ise henüz runtime'da doğrulanmamış koşullu bağlantıdır.
+
+### 4. f9026 sınırı
+
+- $f9026 gövdesinde $f43550 adına doğrudan call bulunmaz; gövde call_indirect $Uf (type $t6) kullanır.
+- Önceki runtime stack'i $f9026 ve $f43550 çerçevelerini aynı gönderim çağrısında gösterir. Bu nedenle bu örnekteki bağlantı çalışma zamanı stack'iyle desteklenir; statik doğrudan çağrı olarak adlandırılmamalıdır.
+- Güncel kanıtla zincirin sınıflandırması:
+  - Doğrudan WAT çağrısı: $f43550 → $f2316.
+  - Doğrudan WAT çağrısı: $f2316 → $f7421.
+  - Dolaylı WAT dispatch + runtime hedef kanıtı: $f7421 → $f56560.
+  - Runtime stack ile gözlenen, statik hedefi henüz eşlenmemiş dolaylı dispatch: $f9026 → $f43550.
+
+### 5. Güncellenmiş kanıt durumu
+
+**Kesinleşen:**
+- $f43550 → $f2316 ve $f2316 → $f7421 doğrudan çağrı noktaları WAT gövdelerinde mevcuttur.
+- $f7421 içinde p0.load == 24 dalı ve bu dalda vtable offset 56 üzerinden yapılan call_indirect vardır.
+- Bu dolaylı çağrının fonksiyon tipi $t6; $f56560 da aynı altı-i32 fonksiyon tipindedir.
+- Önceki runtime stack, ilgili gerçek WebSocket gönderiminde $f7421 ve $f56560 çerçevelerini birlikte göstermiştir.
+- 24 dalında $f56560.p3/p4 parametrelerine sırasıyla $f7421.p2/p3 aktarılır.
+
+**Henüz kanıtlanmayan:**
+- 29 byte'lık örnekte $f7421'in kesin olarak p0.load == 24 dalına girdiği.
+- $f7421.p3 / $f56560.p4 ile 0x14EEA60 adresindeki Base64 metni arasında doğrudan pointer bağı.
+- p_args[1] Variant işaretçisinin ve onun STRING payload alanının gerçek çalışma zamanı adresi.
+- Base64 metnini oluşturan önceki WASM yazma/dönüşüm işlemi ve ham oyun byte'larının kaynak adresi/uzunluğu.
+- $f9026 içindeki dolaylı çağrının statik tablo girdisi ve $f43550 hedef eşlemesi.
+
+### 6. Sonraki dar runtime doğrulaması
+
+Yeni yakalamada tekrar Base64 araması veya 29 byte eşlemesi yapılmamalıdır. Yalnızca aynı gönderim çağrısı durdurulduğunda:
+
+1. $f7421 çerçevesinde $p0 ve [$p0] değerini okuyup 24 dalının seçilip seçilmediğini kaydet.
+2. Aynı çerçevede $p2 ve $p3 değerlerini kaydet.
+3. $f56560 çerçevesinde $p3 ve $p4 değerlerinin bunlarla birebir eşleştiğini doğrula.
+4. $p4 dizisinin ilk iki Variant işaretçisini ve ikinci Variant'ın ilk i32 tür alanını oku; yalnızca ikinci Variant STRING ise onun payload pointer/uzunluğunu izle.
+5. Bu Variant payload adresinin 0x14EEA60 adayıyla ilişkisini pointer/veri içeriği düzeyinde test et; eşitlik yoksa aynı örnek olduğu varsayılmamalıdır.
+
+Bu aşama, 29 byte'lık örneğin içeriğini tekrar bulmaya değil, daha önce bulunan örneğin çağrı argüman dizisine hangi parametrelerle ulaştığını doğrulamaya yöneliktir.
