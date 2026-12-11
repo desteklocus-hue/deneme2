@@ -3114,3 +3114,59 @@ Bir sonraki inceleme `$f56560`'ın yalnızca `$t6` imzasını paylaşan tüm dol
 3. Bu alanı 475'e eşitleyen nesne kurulumunu veya metod kaydını bul; yalnızca sabit 475 metin aramasıyla sonuç çıkarma.
 4. Çağrı hedefi `$f56560` olarak kanıtlanırsa, çağıranın `$p3` argüman dizisini oluşturan stack/store işlemlerini geriye izle.
 5. İkinci Variant işaretçisi ve tür/payload alanları ancak aynı çağrı yolunda adres ve bellek içeriğiyle eşleştirilirse kesinleştirilsin.
+
+
+
+## Otuz dokuzuncu aşama — slot 475'in element tablosu çevresinde yeniden doğrulanması
+
+- İnceleme tarihi: 2026-12-11.
+- Kaynaklar:
+  - `index_wat_part_021.wat`, `(elem $e0 (i32.const 1)` segmenti.
+  - `index_wat_part_019.wat`, tam dosya.
+- Önceki aşamaların Base64 metni, 29-byte frame'i, `$f6705` STRING dönüşüm gövdesi ve `$f56629` giriş Variant'ları yeniden incelenmedi.
+
+### 1. Element segmenti slot hesabının bağımsız doğrulaması
+
+`$e0` element segmenti `i32.const 1` ile başladığı için ilk listedeki fonksiyon slot 1'e karşılık gelir. Segmentte 86.832 fonksiyon girdisi sayıldı. Sıfır tabanlı liste indeksi 474 olan, yani WASM table slot 475'teki öğe tekrar hesaplandı:
+
+| Table slot | Element |
+|---:|---|
+| 470 | `$f391` |
+| 471 | `$f390` |
+| 472 | `$f390` |
+| 473 | `$f55252` |
+| 474 | `$f55180` |
+| **475** | **`$f56560`** |
+| 476 | `$f56705` |
+| 477 | `$f56629` |
+| 478 | `$f21895` |
+| 479 | `$f55039` |
+| 480 | `$f57024` |
+
+`$f56560` element segmentinde tam olarak bir kez bulundu ve hesaplanan slot 475 ile eşleşti. Böylece önceki aşamadaki slot hesabı, segment başlangıcı ve tüm öğe sırası üzerinden bağımsız olarak doğrulandı.
+
+### 2. Aynı tipteki dolaylı çağrı adaylarının yeniden sayımı
+
+`index_wat_part_019.wat` tam içeriğinde `call_indirect $Uf (type $t6)` biçimindeki çağrılar yeniden sayıldı. Toplam **76** nokta bulundu. Bu sayı, 38. aşamadaki sayımla uyumludur.
+
+Bu 76 noktanın tümü yalnızca `$t6` imzasını paylaşır. Herhangi birinin çalışma anında slot 475'i seçtiği sonucuna varılamaz. Özellikle `i32.load offset=48` ile alınan tablo indeksi, ilgili nesnenin runtime içeriği görülmeden 475 olarak kabul edilemez.
+
+### 3. Bu aşamanın sonucu
+
+**Kesinleşen:**
+- `$e0` segmenti slot 1'den başlar.
+- Slot 475'in girdisi `$f56560`'tır; element listesinde ikinci bir `$f56560` girdisi yoktur.
+- Slot 475'in komşu kayıtları da yukarıdaki tabloda doğrulanmıştır.
+- Parça 019'da `$t6` tipinde 76 adet `call_indirect` noktası vardır; önceki sayım teyit edilmiştir.
+
+**Henüz kanıtlanmayan:**
+- Bu 76 çağrı noktasından hangisinin runtime'da slot 475'i seçtiği.
+- Slot indeksini taşıyan nesnenin hangi kurucu/başlatıcı tarafından oluşturulduğu.
+- Gerçek gönderim anında çağrı noktasının nesne adresi ve offset 48 alanındaki sayısal değer.
+- Gerçek gönderimde `$f56560.p3`, `$f56560.p4` ve ikinci Variant'ın runtime değerleri.
+
+### 4. Bir sonraki dar hedef
+
+Yeni bir genel `call_indirect` taraması yapılmayacak. Bir sonraki adım, tarama sonuçlarında tablo indeksinin nesneden `i32.load offset=48` ile alındığı çağrı noktalarından başlayıp, ilgili nesnenin offset 48 alanına hangi kurucu/atama yolunun değer yazdığını bulmaktır. Ancak bu statik aday, tarayıcı debugger'ında gerçek gönderim anındaki çağrı indeksi 475 olarak gözlenmeden hedef çağrı diye raporlanmayacaktır.
+
+Runtime doğrulaması için gereken asgari veri hâlâ aynıdır: gerçek çağrı frame'inde `$f56560.p3`, `$f56560.p4`, `*(p3+4)), Variant tür kodu ve çağrı indeksinin 475 olup olmadığı. Bu değerler mevcut WAT dosyalarından türetilemez.
